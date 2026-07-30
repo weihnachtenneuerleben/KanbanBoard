@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Search, Filter, X } from 'lucide-react';
+import { Search, Filter, X, CircleUser } from 'lucide-react';
 import { format } from 'date-fns';
 import { useBoardStore } from '../store/useBoardStore';
 import { SocialPlatform } from '../types';
@@ -22,7 +22,7 @@ const allPlatforms: SocialPlatform[] = [
 ];
 
 export default function FilterBar() {
-  const { filter, setFilter, currentBoard, users } = useBoardStore();
+  const { filter, setFilter, currentBoard, users, currentUser } = useBoardStore();
   const [showFilters, setShowFilters] = useState(false);
   const [searchQuery, setSearchQuery] = useState(filter.searchQuery || '');
   const [dateFrom, setDateFrom] = useState(toInputValue(filter.dateRange?.start));
@@ -97,6 +97,21 @@ export default function FilterBar() {
     });
   };
 
+  // "Meine Aufgaben" = Personen-Filter exakt auf mich — nutzt den vorhandenen
+  // assigneeIds-Filter und wirkt damit in allen Ansichten
+  const onlyMineActive =
+    !!currentUser &&
+    filter.assigneeIds?.length === 1 &&
+    filter.assigneeIds[0] === currentUser.id;
+
+  const toggleOnlyMine = () => {
+    if (!currentUser) return;
+    setFilter({
+      ...filter,
+      assigneeIds: onlyMineActive ? undefined : [currentUser.id],
+    });
+  };
+
   const clearFilters = () => {
     setSearchQuery('');
     setDateFrom('');
@@ -129,9 +144,9 @@ export default function FilterBar() {
   };
 
   return (
-    <div className="bg-white border-b border-gray-200 px-6 py-3">
-      <div className="flex items-center gap-4">
-        <div className="flex-1 relative">
+    <div className="bg-white border-b border-gray-200 px-3 sm:px-6 py-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+        <div className="relative basis-full sm:basis-auto sm:flex-1">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
@@ -142,9 +157,24 @@ export default function FilterBar() {
           />
         </div>
 
+        {currentUser && (
+          <button
+            onClick={toggleOnlyMine}
+            title="Nur Aufgaben anzeigen, denen ich zugewiesen bin"
+            className={`flex items-center gap-2 px-3 sm:px-4 py-2 border rounded-lg transition-colors ${
+              onlyMineActive
+                ? 'bg-blue-50 border-blue-300 text-blue-700'
+                : 'border-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            <CircleUser className="w-4 h-4" />
+            Meine Aufgaben
+          </button>
+        )}
+
         <button
           onClick={() => setShowFilters(!showFilters)}
-          className={`flex items-center gap-2 px-4 py-2 border rounded-lg transition-colors ${
+          className={`flex items-center gap-2 px-3 sm:px-4 py-2 border rounded-lg transition-colors ${
             showFilters || hasActiveFilters
               ? 'bg-blue-50 border-blue-300 text-blue-700'
               : 'border-gray-300 hover:bg-gray-50'
@@ -157,7 +187,7 @@ export default function FilterBar() {
         {hasActiveFilters && (
           <button
             onClick={clearFilters}
-            className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-900 transition-colors"
+            className="flex items-center gap-2 px-3 sm:px-4 py-2 text-gray-600 hover:text-gray-900 transition-colors"
           >
             <X className="w-4 h-4" />
             Zurücksetzen
@@ -166,7 +196,7 @@ export default function FilterBar() {
       </div>
 
       {showFilters && (
-        <div className="mt-4 p-4 bg-gray-50 rounded-lg space-y-4">
+        <div className="mt-3 sm:mt-4 p-3 sm:p-4 bg-gray-50 rounded-lg space-y-3 sm:space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Priorität
@@ -254,7 +284,7 @@ export default function FilterBar() {
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Zeitraum (Veröffentlichung)
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="date"
                 value={dateFrom}

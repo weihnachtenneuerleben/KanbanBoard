@@ -73,7 +73,10 @@ interface BoardState {
   moveTaskToBacklog: (taskId: string) => void;
 
   // User actions
-  updateProfile: (userId: string, updates: { name?: string; color?: string }) => void;
+  updateProfile: (
+    userId: string,
+    updates: { name?: string; color?: string; avatar?: string }
+  ) => void;
   setUserRole: (userId: string, role: Role) => void;
   getUser: (userId: string) => User | undefined;
 

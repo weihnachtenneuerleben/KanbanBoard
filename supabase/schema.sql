@@ -21,6 +21,7 @@ create table public.profiles (
   name       text not null default '',
   email      text not null default '',
   color      text not null default '#3b82f6',
+  avatar_url text,
   role       text not null default 'member' check (role in ('admin', 'member')),
   settings   jsonb,
   created_at timestamptz not null default now()
@@ -183,7 +184,7 @@ alter table public.profile_comments enable row level security;
 -- profiles: jeder Angemeldete sieht alle (Avatare, Zuweisungen);
 -- ändern darf man sich selbst (Admins auch andere) — aber nie die role-Spalte
 revoke update on public.profiles from anon, authenticated;
-grant update (name, color, settings) on public.profiles to authenticated;
+grant update (name, color, settings, avatar_url) on public.profiles to authenticated;
 
 create policy profiles_select on public.profiles for select to authenticated
   using (true);
@@ -241,6 +242,28 @@ create policy comments_delete on public.comments for delete to authenticated
 -- profile_comments (Personen-Notizen): komplett Admin-only — DAS ist der RLS-Fall
 create policy profile_comments_admin on public.profile_comments for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
+
+-- ---------------------------------------------------------------------------
+-- Storage: Profilbilder
+-- ---------------------------------------------------------------------------
+
+-- Öffentlicher Bucket: Lesen über die Public-URL, Schreiben nur die EXAKT
+-- eigene Datei (<uid>.jpg). Größen-/MIME-Limit serverseitig — das Client-
+-- Downscaling wäre sonst per direktem API-Aufruf umgehbar (File-Hosting).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 1048576, array['image/jpeg'])
+on conflict (id) do nothing;
+
+-- select wird für den Upsert-Pfad des Storage-API gebraucht (Bild ersetzen)
+create policy avatars_select on storage.objects for select to authenticated
+  using (bucket_id = 'avatars');
+
+create policy avatars_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and name = auth.uid()::text || '.jpg');
+
+create policy avatars_update on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and name = auth.uid()::text || '.jpg')
+  with check (bucket_id = 'avatars' and name = auth.uid()::text || '.jpg');
 
 -- ---------------------------------------------------------------------------
 -- Realtime

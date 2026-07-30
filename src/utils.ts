@@ -53,6 +53,35 @@ export const PRESET_COLORS = [
   '#6b7280',
 ];
 
+// Nur Bilder aus unserem eigenen Avatar-Bucket rendern — avatar_url ist per
+// API frei beschreibbar; eine fremde URL würde bei jedem Teammitglied laden
+// (Tracking-Pixel).
+export function isOwnAvatarUrl(url: string): boolean {
+  return url.startsWith(
+    `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/avatars/`
+  );
+}
+
+// Profilbild clientseitig verkleinern, bevor es in den Storage geht —
+// unverkleinerte Handyfotos würden Speicher und Egress unnötig fressen.
+export async function downscaleImage(file: File, maxDim = 256): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Bild konnte nicht verarbeitet werden');
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      blob => (blob ? resolve(blob) : reject(new Error('Bild konnte nicht verarbeitet werden'))),
+      'image/jpeg',
+      0.85
+    )
+  );
+}
+
 export function getInitials(name: string): string {
   return name
     .split(' ')

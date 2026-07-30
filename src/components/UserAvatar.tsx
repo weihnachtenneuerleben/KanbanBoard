@@ -1,5 +1,5 @@
 import { User } from '../types';
-import { getInitials } from '../utils';
+import { getInitials, isOwnAvatarUrl } from '../utils';
 
 interface UserAvatarProps {
   user: User;
@@ -14,15 +14,27 @@ export default function UserAvatar({ user, size = 'md', showName = false }: User
     lg: 'w-12 h-12 text-base',
   };
 
+  // fremde URLs nicht rendern (Tracking-Pixel) — nur unser Storage-Bucket
+  const avatar = user.avatar && isOwnAvatarUrl(user.avatar) ? user.avatar : undefined;
+
   return (
     <div className="flex items-center gap-2">
-      <div
-        className={`rounded-full flex items-center justify-center text-white font-semibold ${sizes[size]}`}
-        style={{ backgroundColor: user.color || '#3b82f6' }}
-        title={user.name}
-      >
-        {getInitials(user.name)}
-      </div>
+      {avatar ? (
+        <img
+          src={avatar}
+          alt={user.name}
+          title={user.name}
+          className={`rounded-full object-cover shrink-0 ${sizes[size]}`}
+        />
+      ) : (
+        <div
+          className={`rounded-full flex items-center justify-center text-white font-semibold shrink-0 ${sizes[size]}`}
+          style={{ backgroundColor: user.color || '#3b82f6' }}
+          title={user.name}
+        >
+          {getInitials(user.name)}
+        </div>
+      )}
       {showName && (
         <div className="flex flex-col">
           <span className="text-sm font-medium text-gray-900">{user.name}</span>

@@ -11,6 +11,7 @@ import {
 import { useBoardStore } from '../store/useBoardStore';
 import { ProfileComment, Role, User } from '../types';
 import * as repo from '../services/repo';
+import { downscaleImage } from '../utils';
 import UserAvatar from './UserAvatar';
 
 interface UserManagementProps {
@@ -131,6 +132,8 @@ export default function UserManagement({ onClose }: UserManagementProps) {
   const [name, setName] = useState('');
   const [color, setColor] = useState('#3b82f6');
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   if (!currentUser) return null;
   const isAdmin = currentUser.role === 'admin';
@@ -148,9 +151,25 @@ export default function UserManagement({ onClose }: UserManagementProps) {
     setEditingUser(null);
   };
 
+  // Die Storage-Policy erlaubt nur die eigene Datei — deshalb gibt es den
+  // Upload nur im eigenen Profil, auch für Admins.
+  const handleAvatarUpload = async (file: File) => {
+    setAvatarUploading(true);
+    setAvatarError(null);
+    try {
+      const blob = await downscaleImage(file);
+      const url = await repo.uploadAvatar(currentUser.id, blob);
+      updateProfile(currentUser.id, { avatar: url });
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'Upload fehlgeschlagen');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg w-full max-w-3xl p-6 m-4 max-h-[90vh] overflow-y-auto">
+      <div className="bg-white h-full w-full max-w-none rounded-none m-0 p-4 overflow-y-auto sm:h-auto sm:max-h-[90vh] sm:rounded-lg sm:max-w-3xl sm:m-4 sm:p-6">
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-2">
             <UsersIcon className="w-6 h-6 text-gray-700" />
@@ -158,7 +177,7 @@ export default function UserManagement({ onClose }: UserManagementProps) {
           </div>
           <button
             onClick={onClose}
-            className="p-1 hover:bg-gray-100 rounded transition-colors"
+            className="p-2 hover:bg-gray-100 rounded transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -176,7 +195,7 @@ export default function UserManagement({ onClose }: UserManagementProps) {
           >
             <h3 className="font-semibold mb-4">Profil bearbeiten</h3>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
                 <input
@@ -200,6 +219,35 @@ export default function UserManagement({ onClose }: UserManagementProps) {
                   className="w-full h-10 border border-gray-300 rounded-lg cursor-pointer"
                 />
               </div>
+
+              {editingUser.id === currentUser.id && (
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Profilbild
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <UserAvatar user={currentUser} size="lg" />
+                    <label className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer text-sm">
+                      {avatarUploading ? 'Lädt hoch…' : 'Bild wählen'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={avatarUploading}
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleAvatarUpload(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <span className="text-xs text-gray-500">
+                      Wird auf 256 px verkleinert und sofort gespeichert.
+                    </span>
+                  </div>
+                  {avatarError && <p className="text-sm text-red-600 mt-2">{avatarError}</p>}
+                </div>
+              )}
             </div>
 
             <div className="flex gap-3 mt-4">
@@ -229,19 +277,19 @@ export default function UserManagement({ onClose }: UserManagementProps) {
                 key={user.id}
                 className="bg-white border border-gray-200 rounded-lg hover:border-gray-300 transition-colors"
               >
-                <div className="flex items-center justify-between p-4">
-                  <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+                  <div className="flex items-center gap-4 min-w-0">
                     <UserAvatar user={user} size="lg" />
-                    <div>
-                      <h3 className="font-semibold text-gray-900">{user.name}</h3>
-                      <p className="text-sm text-gray-600">{user.email}</p>
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-gray-900 truncate">{user.name}</h3>
+                      <p className="text-sm text-gray-600 truncate">{user.email}</p>
                       <p className="text-xs text-gray-500 mt-1">
                         {user.role === 'admin' ? 'Admin' : 'Mitglied'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {isAdmin && (
                       <select
                         value={user.role}

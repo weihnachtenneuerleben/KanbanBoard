@@ -14,3 +14,29 @@ body {
 * {
   box-sizing: border-box;
 }
+
+/* Live-Co-Editing: Cursor anderer Nutzer (Klassen aus
+   @tiptap/extension-collaboration-caret, Farbe kommt inline vom Extension-Render) */
+.collaboration-carets__caret {
+  border-left: 1px solid;
+  border-right: 1px solid;
+  margin-left: -1px;
+  margin-right: -1px;
+  pointer-events: none;
+  position: relative;
+  word-break: normal;
+}
+
+.collaboration-carets__label {
+  border-radius: 3px 3px 3px 0;
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 600;
+  left: -1px;
+  line-height: normal;
+  padding: 0.1rem 0.3rem;
+  position: absolute;
+  top: -1.4em;
+  user-select: none;
+  white-space: nowrap;
+}

@@ -32,8 +32,8 @@ export default function LoginScreen() {
   };
 
   return (
-    <div className="flex items-center justify-center h-screen bg-gray-50">
-      <div className="w-full max-w-sm bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+    <div className="flex items-center justify-center h-screen bg-gray-50 px-4">
+      <div className="w-full max-w-sm bg-white rounded-lg shadow-sm border border-gray-200 p-6 sm:p-8">
         <div className="flex items-center gap-2 mb-6">
           <KanbanSquare className="w-8 h-8 text-blue-600" />
           <h1 className="text-xl font-bold text-gray-800">Social Media Board</h1>
@@ -109,8 +109,8 @@ export function SetPasswordScreen() {
   };
 
   return (
-    <div className="flex items-center justify-center h-screen bg-gray-50">
-      <div className="w-full max-w-sm bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+    <div className="flex items-center justify-center h-screen bg-gray-50 px-4">
+      <div className="w-full max-w-sm bg-white rounded-lg shadow-sm border border-gray-200 p-6 sm:p-8">
         <h1 className="text-xl font-bold text-gray-800 mb-2">Neues Passwort setzen</h1>
         <p className="text-sm text-gray-600 mb-6">
           Wähle ein Passwort für zukünftige Anmeldungen.

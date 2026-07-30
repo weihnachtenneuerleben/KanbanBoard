@@ -6,6 +6,7 @@ Ein Social Media Management Tool für Teams — React, TypeScript, Tailwind CSS 
 
 ### Backend & Kollaboration
 - **Supabase-Backend**: PostgreSQL, Row Level Security, Realtime — Änderungen sind sofort für alle Teammitglieder sichtbar
+- **Live-Co-Editing (Google-Docs-artig)**: Post-Text und Notizen im Task-Dialog gleichzeitig bearbeiten — mit sichtbaren Cursorn samt Namen, Anwesenheitsanzeige im Dialog-Header und Autosave
 - **Auth invite-only**: Kein Self-Signup; Nutzer werden im Supabase-Dashboard eingeladen (Passwort-Reset per E-Mail funktioniert)
 - **Multi-Board**: Board-Umschalter im Header; das zweite Board sehen nur berechtigte Nutzer
 - **Rollen**: `admin` und `member` (siehe [Berechtigungen](#berechtigungen))

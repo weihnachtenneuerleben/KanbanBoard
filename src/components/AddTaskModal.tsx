@@ -5,6 +5,7 @@ import { Priority, SocialPlatform } from '../types';
 import { htmlToText, isSafeHttpUrl, parseLocalDate, PRESET_COLORS } from '../utils';
 import SocialPlatformBadge from './SocialPlatformBadge';
 import RichTextEditor from './RichTextEditor';
+import AssigneePicker from './AssigneePicker';
 
 const ALL_PLATFORMS: SocialPlatform[] = [
   'instagram',
@@ -22,7 +23,7 @@ interface AddTaskModalProps {
 }
 
 export default function AddTaskModal({ columnId, isBacklog = false, onClose }: AddTaskModalProps) {
-  const { addTask, users } = useBoardStore();
+  const { addTask } = useBoardStore();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [postText, setPostText] = useState('');
@@ -41,12 +42,6 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
   const togglePlatform = (platform: SocialPlatform) => {
     setPlatforms(prev =>
       prev.includes(platform) ? prev.filter(p => p !== platform) : [...prev, platform]
-    );
-  };
-
-  const toggleAssignee = (userId: string) => {
-    setAssigneeIds(prev =>
-      prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
     );
   };
 
@@ -90,19 +85,22 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 overflow-y-auto">
-      <div className="bg-white rounded-lg w-full max-w-2xl p-6 m-4">
+      <div className="bg-white flex flex-col h-full w-full max-w-none rounded-none m-0 p-4 sm:h-auto sm:rounded-lg sm:max-w-2xl sm:m-4 sm:p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-semibold">
             {isBacklog ? 'Neue Post-Idee' : 'Neuer Social Media Post'}
           </h2>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded transition-colors">
+          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 max-h-[80vh] overflow-y-auto pr-2">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-2 sm:flex-none sm:max-h-[80vh]"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Titel *</label>
               <input
                 type="text"
@@ -115,7 +113,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
               />
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Plattformen * (mindestens eine auswählen)
               </label>
@@ -135,7 +133,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
               </div>
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Post-Text</label>
               <RichTextEditor
                 value={postText}
@@ -146,7 +144,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
               <p className="text-xs text-gray-500 mt-1">{htmlToText(postText).length} Zeichen</p>
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Interne Notizen
               </label>
@@ -158,7 +156,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
               />
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Hashtags (kommagetrennt, ohne #)
               </label>
@@ -172,7 +170,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Veröffentlichungsdatum
@@ -223,34 +221,12 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
               />
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Zugewiesen an</label>
-              <div className="flex flex-wrap gap-2">
-                {users.map(user => {
-                  const selected = assigneeIds.includes(user.id);
-                  return (
-                    <button
-                      key={user.id}
-                      type="button"
-                      onClick={() => toggleAssignee(user.id)}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-sm transition-colors ${
-                        selected
-                          ? 'border-blue-500 bg-blue-50 text-blue-700'
-                          : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: user.color }}
-                      />
-                      {user.name}
-                    </button>
-                  );
-                })}
-              </div>
+              <AssigneePicker value={assigneeIds} onChange={setAssigneeIds} />
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Farbe</label>
               <div className="flex items-center gap-2">
                 {PRESET_COLORS.map(preset => (
@@ -280,7 +256,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
               </div>
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Medien-Links (Google Drive)
               </label>
@@ -331,18 +307,18 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
             </div>
           </div>
 
-          <div className="flex gap-3 pt-4">
+          <div className="flex gap-3 pt-3 sm:pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              className="flex-1 px-4 py-2.5 sm:py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
             >
               Abbrechen
             </button>
             <button
               type="submit"
               disabled={platforms.length === 0}
-              className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
+              className="flex-1 px-4 py-2.5 sm:py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
             >
               {isBacklog ? 'Idee erstellen' : 'Post erstellen'}
             </button>

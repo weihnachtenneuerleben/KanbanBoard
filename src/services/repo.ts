@@ -84,6 +84,7 @@ function userFromRow(row: any): User {
     email: row.email,
     role: row.role,
     color: row.color,
+    avatar: row.avatar_url ?? undefined,
     settings: row.settings ?? null,
     createdAt: new Date(row.created_at),
   };
@@ -285,10 +286,27 @@ export async function fetchProfiles(): Promise<User[]> {
 
 export async function updateProfile(
   userId: string,
-  updates: { name?: string; color?: string }
+  updates: { name?: string; color?: string; avatar?: string }
 ): Promise<void> {
-  const { error } = await supabase.from('profiles').update(updates).eq('id', userId);
+  const row: Record<string, unknown> = {};
+  if ('name' in updates) row.name = updates.name;
+  if ('color' in updates) row.color = updates.color;
+  if ('avatar' in updates) row.avatar_url = updates.avatar ?? null;
+  const { error } = await supabase.from('profiles').update(row).eq('id', userId);
   if (error) fail('Profil speichern', error);
+}
+
+// Lädt das (bereits verkleinerte) Profilbild hoch und liefert die Public-URL.
+// Dateiname = <userId>.jpg — die Storage-Policy erlaubt nur die eigene Datei.
+export async function uploadAvatar(userId: string, blob: Blob): Promise<string> {
+  const path = `${userId}.jpg`;
+  const { error } = await supabase.storage
+    .from('avatars')
+    .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+  if (error) fail('Profilbild hochladen', error);
+  const { data } = supabase.storage.from('avatars').getPublicUrl(path);
+  // Cache-Buster: gleiche URL, neues Bild — sonst zeigt der Browser das alte
+  return `${data.publicUrl}?v=${Date.now()}`;
 }
 
 export async function setUserRole(userId: string, role: Role): Promise<void> {

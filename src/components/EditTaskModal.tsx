@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
-import { X, Trash2, ArrowLeft, Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, Trash2, ArrowLeft, Play, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { Comment, Priority, Task, SocialPlatform } from '../types';
 import { useBoardStore } from '../store/useBoardStore';
 import * as repo from '../services/repo';
+import { CollabSession, CollabUser, createTaskCollabSession } from '../services/collab';
 import {
   driveDirectUrl,
+  getInitials,
   htmlToText,
   isAudioUrl,
   isDriveUrl,
@@ -15,6 +17,8 @@ import {
 } from '../utils';
 import SocialPlatformBadge from './SocialPlatformBadge';
 import RichTextEditor from './RichTextEditor';
+import AssigneePicker from './AssigneePicker';
+import UserAvatar from './UserAvatar';
 
 const ALL_PLATFORMS: SocialPlatform[] = [
   'instagram',
@@ -39,7 +43,7 @@ const sameArray = (a: readonly string[], b: readonly string[]) =>
   JSON.stringify(a) === JSON.stringify(b);
 
 export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
-  const { updateTask, deleteTask, moveTaskToBacklog, users, currentUser, getUser, realtimeTick } =
+  const { updateTask, deleteTask, moveTaskToBacklog, currentUser, getUser, realtimeTick } =
     useBoardStore();
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
@@ -64,6 +68,110 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
+  const [sendingComment, setSendingComment] = useState(false);
+
+  // Live-Co-Editing (Y.Doc über Supabase Broadcast, siehe services/collab.ts)
+  const [collabSession, setCollabSession] = useState<CollabSession | null>(null);
+  const [collabPeers, setCollabPeers] = useState<CollabUser[]>([]);
+  const [collabPending, setCollabPending] = useState(!!currentUser);
+
+  // Session hängt NUR an task.id + userId. Name/Farbe laufen über einen Ref in
+  // die Session-Erstellung und werden bei Änderung per Awareness nachgezogen —
+  // ein Rebuild mitten im Tippen würde das Y.Doc ersetzen und ggf. stale
+  // re-seeden (Verlust der letzten Sekunden Eingabe).
+  const userId = currentUser?.id;
+  const userName = currentUser?.name;
+  const userColor = currentUser?.color;
+  const userMetaRef = useRef({ name: userName ?? '', color: userColor ?? '' });
+  userMetaRef.current = { name: userName ?? '', color: userColor ?? '' };
+
+  useEffect(() => {
+    // Guard: ohne angemeldeten Nutzer kein Collab — Editoren wie bisher
+    if (!userId) {
+      setCollabPending(false);
+      return;
+    }
+    let cancelled = false;
+    let session: CollabSession | null = null;
+    setCollabPending(true);
+    createTaskCollabSession(task.id, { id: userId, ...userMetaRef.current })
+      .then(s => {
+        if (cancelled) {
+          s.destroy();
+          return;
+        }
+        session = s;
+        s.onPeersChange(setCollabPeers);
+        setCollabSession(s);
+        setCollabPending(false);
+      })
+      .catch(() => {
+        // App darf nie am Collab scheitern — Fallback: unkollaborative Editoren
+        if (!cancelled) setCollabPending(false);
+      });
+    return () => {
+      cancelled = true;
+      session?.destroy();
+      setCollabSession(null);
+      setCollabPeers([]);
+    };
+  }, [task.id, userId]);
+
+  // Namens-/Farbänderung (z. B. Admin editiert Profil) live auf der bestehenden
+  // Session nachziehen — die Caret-Labels der anderen lesen den Awareness-State
+  useEffect(() => {
+    if (!collabSession || !userName || !userColor) return;
+    collabSession.provider.awareness.setLocalStateField('user', {
+      name: userName,
+      color: userColor,
+    });
+  }, [collabSession, userName, userColor]);
+
+  // AUTOSAVE (Google-Docs-Semantik für die zwei geteilten Felder): alle
+  // verbundenen Clients speichern denselben Stand — idempotent, bewusst simpel.
+  // Diff gegen den ZULETZT GESPEICHERTEN Stand, nicht gegen die task-Prop: die
+  // ist ein eingefrorener Snapshot — ein Undo zurück zum Ausgangstext wäre
+  // gegen die Prop "keine Änderung" und bliebe nie in der DB stehen.
+  const lastSavedRef = useRef({
+    postText: task.postText || undefined,
+    description: task.description,
+  });
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autosaveNow = useRef<() => void>(() => {});
+  autosaveNow.current = () => {
+    const diff: Partial<Task> = {};
+    const newPostText = postText || undefined;
+    if (newPostText !== lastSavedRef.current.postText) diff.postText = newPostText;
+    if (description !== lastSavedRef.current.description) diff.description = description;
+    if (Object.keys(diff).length > 0) {
+      lastSavedRef.current = { postText: newPostText, description };
+      updateTask(task.id, diff);
+    }
+  };
+  const collabActive = !!collabSession;
+  useEffect(() => {
+    if (!collabActive) return;
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      autosaveTimer.current = null;
+      autosaveNow.current();
+    }, 2500);
+  }, [postText, description, collabActive]);
+  // Beim Unmount pending Autosave sofort ausführen
+  useEffect(
+    () => () => {
+      if (autosaveTimer.current) {
+        clearTimeout(autosaveTimer.current);
+        autosaveNow.current();
+      }
+    },
+    []
+  );
+
+  const collabFor = (field: 'postText' | 'description', seedHtml: string) =>
+    collabSession && userName && userColor
+      ? { session: collabSession, field, seedHtml, user: { name: userName, color: userColor } }
+      : undefined;
 
   // realtimeTick als Dependency: Kommentare anderer Nutzer erscheinen auch bei
   // offenem Modal. Eingabetext bleibt unberührt; Sende-Fehler werden nicht überschrieben.
@@ -80,12 +188,6 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
   const togglePlatform = (platform: SocialPlatform) => {
     setPlatforms(prev =>
       prev.includes(platform) ? prev.filter(p => p !== platform) : [...prev, platform]
-    );
-  };
-
-  const toggleAssignee = (userId: string) => {
-    setAssigneeIds(prev =>
-      prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
     );
   };
 
@@ -116,7 +218,10 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
 
   const handleAddComment = async () => {
     const text = newComment.trim();
-    if (!text || !currentUser) return;
+    // sendingComment-Guard: gehaltenes Enter (Key-Repeat) feuert sonst mehrere
+    // identische Requests, bevor der erste auflöst → doppelte Kommentare
+    if (!text || !currentUser || sendingComment) return;
+    setSendingComment(true);
     try {
       const comment = await repo.addComment(task.id, currentUser.id, text);
       setComments(prev => [...prev, comment]);
@@ -124,6 +229,8 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
       setCommentError(null);
     } catch {
       setCommentError('Kommentar konnte nicht gespeichert werden');
+    } finally {
+      setSendingComment(false);
     }
   };
 
@@ -147,9 +254,10 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
     const updates: Partial<Task> = {};
     const newTitle = title.trim();
     if (newTitle !== task.title) updates.title = newTitle;
-    if (description !== task.description) updates.description = description;
+    // die zwei autosave-Felder gegen den zuletzt gespeicherten Stand diffen
+    if (description !== lastSavedRef.current.description) updates.description = description;
     const newPostText = postText || undefined;
-    if (newPostText !== (task.postText || undefined)) updates.postText = newPostText;
+    if (newPostText !== lastSavedRef.current.postText) updates.postText = newPostText;
     if (priority !== task.priority) updates.priority = priority;
     if (color !== task.color) updates.color = color;
     const newPublishDate = publishDate ? new Date(publishDate) : undefined;
@@ -192,14 +300,39 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 overflow-y-auto">
-      <div className="bg-white rounded-lg w-full max-w-2xl p-6 m-4">
+      <div className="bg-white flex flex-col h-full w-full max-w-none rounded-none m-0 p-4 sm:h-auto sm:rounded-lg sm:max-w-2xl sm:m-4 sm:p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold">Post bearbeiten</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-xl font-semibold">Post bearbeiten</h2>
+            {collabPeers.length > 0 && (
+              <div className="flex -space-x-1.5" title="Bearbeiten gerade mit">
+                {collabPeers.map(peer => {
+                  // Profilbild aus dem Store, Presence-Payload kennt nur Name/Farbe
+                  const profile = getUser(peer.id);
+                  return (
+                    <span key={peer.id} className="rounded-full ring-2 ring-white">
+                      {profile ? (
+                        <UserAvatar user={profile} size="sm" />
+                      ) : (
+                        <span
+                          title={peer.name}
+                          className="w-6 h-6 rounded-full text-white text-[10px] font-semibold flex items-center justify-center"
+                          style={{ backgroundColor: peer.color }}
+                        >
+                          {getInitials(peer.name)}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           <div className="flex gap-2">
             {task.status === 'active' && (
               <button
                 onClick={handleMoveToBacklog}
-                className="p-1 hover:bg-orange-100 text-orange-600 rounded transition-colors"
+                className="p-2 hover:bg-orange-100 text-orange-600 rounded transition-colors"
                 title="Zurück ins Backlog"
               >
                 <ArrowLeft className="w-5 h-5" />
@@ -207,21 +340,21 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
             )}
             <button
               onClick={handleDelete}
-              className="p-1 hover:bg-red-100 text-red-600 rounded transition-colors"
+              className="p-2 hover:bg-red-100 text-red-600 rounded transition-colors"
               title="Post löschen"
             >
               <Trash2 className="w-5 h-5" />
             </button>
-            <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded transition-colors">
+            <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded transition-colors">
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        <div className="max-h-[80vh] overflow-y-auto pr-2">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-2 sm:flex-none sm:max-h-[80vh]">
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Titel *</label>
                 <input
                   type="text"
@@ -232,7 +365,7 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                 />
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Plattformen * (mindestens eine auswählen)
                 </label>
@@ -254,25 +387,48 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                 </div>
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Post-Text</label>
-                <RichTextEditor
-                  value={postText}
-                  onChange={setPostText}
-                  placeholder="Der Text, der gepostet werden soll..."
-                  minRows={4}
-                />
+                {collabPending ? (
+                  <div className="border border-gray-200 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-400 min-h-[7.5em]">
+                    Verbinde…
+                  </div>
+                ) : (
+                  <RichTextEditor
+                    value={postText}
+                    onChange={setPostText}
+                    placeholder="Der Text, der gepostet werden soll..."
+                    minRows={4}
+                    collab={collabFor('postText', task.postText || '')}
+                  />
+                )}
                 <p className="text-xs text-gray-500 mt-1">{htmlToText(postText).length} Zeichen</p>
+                {collabSession && (
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Wird live geteilt und automatisch gespeichert, solange das Fenster offen ist.
+                  </p>
+                )}
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Interne Notizen
                 </label>
-                <RichTextEditor value={description} onChange={setDescription} minRows={2} />
+                {collabPending ? (
+                  <div className="border border-gray-200 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-400 min-h-[4.5em]">
+                    Verbinde…
+                  </div>
+                ) : (
+                  <RichTextEditor
+                    value={description}
+                    onChange={setDescription}
+                    minRows={2}
+                    collab={collabFor('description', task.description)}
+                  />
+                )}
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Hashtags (kommagetrennt, ohne #)
                 </label>
@@ -285,7 +441,7 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Veröffentlichungsdatum
@@ -335,36 +491,14 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                 />
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Zugewiesen an
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {users.map(user => {
-                    const selected = assigneeIds.includes(user.id);
-                    return (
-                      <button
-                        key={user.id}
-                        type="button"
-                        onClick={() => toggleAssignee(user.id)}
-                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-sm transition-colors ${
-                          selected
-                            ? 'border-blue-500 bg-blue-50 text-blue-700'
-                            : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: user.color }}
-                        />
-                        {user.name}
-                      </button>
-                    );
-                  })}
-                </div>
+                <AssigneePicker value={assigneeIds} onChange={setAssigneeIds} />
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Farbe</label>
                 <div className="flex items-center gap-2">
                   {PRESET_COLORS.map(preset => (
@@ -394,7 +528,7 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                 </div>
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Medien-Links (Google Drive)
                 </label>
@@ -494,54 +628,75 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
               </div>
             </div>
 
-            <div className="flex gap-3 pt-4">
+            <div className="flex gap-3 pt-3 sm:pt-4">
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                className="flex-1 px-4 py-2.5 sm:py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
               >
                 Abbrechen
               </button>
               <button
                 type="submit"
                 disabled={platforms.length === 0}
-                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
+                className="flex-1 px-4 py-2.5 sm:py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
               >
                 Speichern
               </button>
             </div>
           </form>
 
-          <div className="mt-6 border-t border-gray-200 pt-4">
-            <h3 className="text-sm font-medium text-gray-700 mb-2">Kommentare</h3>
-            <div className="space-y-2">
+          {/* Kommentare: bewusst als eigener grauer Block abgesetzt, damit die
+              Sektion nicht mit dem Formular darüber verschwimmt */}
+          <div className="mt-6 bg-gray-50 border border-gray-200 rounded-lg p-4">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-800 mb-3">
+              <MessageSquare className="w-4 h-4 text-gray-500" />
+              Kommentare ({comments.length})
+            </h3>
+            <div className="space-y-3">
               {comments.map(comment => {
-                const canDelete =
-                  currentUser &&
-                  (comment.authorId === currentUser.id || currentUser.role === 'admin');
+                const author = comment.authorId ? getUser(comment.authorId) : undefined;
+                const isOwn = !!currentUser && comment.authorId === currentUser.id;
+                const canDelete = !!currentUser && (isOwn || currentUser.role === 'admin');
                 return (
-                  <div key={comment.id} className="bg-gray-50 rounded-lg p-3">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-sm font-medium text-gray-700">
-                        {(comment.authorId && getUser(comment.authorId)?.name) || 'Unbekannt'}
+                  <div key={comment.id} className="flex items-start gap-2.5">
+                    {author ? (
+                      <UserAvatar user={author} size="md" />
+                    ) : (
+                      <span className="w-8 h-8 rounded-full bg-gray-300 text-white text-sm font-semibold flex items-center justify-center shrink-0">
+                        ?
                       </span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-400">
-                          {format(comment.createdAt, 'dd.MM.yyyy HH:mm')}
+                    )}
+                    <div
+                      className={`flex-1 min-w-0 bg-white border rounded-lg p-3 ${
+                        isOwn ? 'border-blue-200' : 'border-gray-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-sm font-semibold text-gray-900">
+                          {author?.name ?? 'Unbekannt'}
+                          {isOwn && <span className="ml-1 font-normal text-xs text-blue-500">(Du)</span>}
                         </span>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteComment(comment.id)}
-                            className="p-0.5 text-gray-400 hover:text-red-600 transition-colors"
-                            title="Kommentar löschen"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-400">
+                            {format(comment.createdAt, 'dd.MM.yyyy HH:mm')}
+                          </span>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteComment(comment.id)}
+                              className="p-0.5 text-gray-400 hover:text-red-600 transition-colors"
+                              title="Kommentar löschen"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
+                      <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">
+                        {comment.text}
+                      </p>
                     </div>
-                    <p className="text-sm text-gray-800 whitespace-pre-wrap">{comment.text}</p>
                   </div>
                 );
               })}
@@ -550,7 +705,8 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
               )}
               {commentError && <p className="text-sm text-red-600">{commentError}</p>}
             </div>
-            <div className="flex gap-2 mt-3">
+            <div className="flex items-center gap-2.5 mt-4">
+              {currentUser && <UserAvatar user={currentUser} size="md" />}
               <input
                 type="text"
                 value={newComment}
@@ -561,13 +717,13 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                     void handleAddComment();
                   }
                 }}
-                className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 px-3 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="Kommentar schreiben..."
               />
               <button
                 type="button"
                 onClick={() => void handleAddComment()}
-                disabled={!newComment.trim()}
+                disabled={!newComment.trim() || sendingComment}
                 className="px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
               >
                 Senden

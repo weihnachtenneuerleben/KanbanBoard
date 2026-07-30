@@ -13,6 +13,7 @@ export interface User {
   email: string;
   role: Role;
   color: string;
+  avatar?: string; // Public-URL des Profilbilds (Supabase Storage)
   settings?: UserSettings | null;
   createdAt: Date;
 }
