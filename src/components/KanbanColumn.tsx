@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { MoreVertical, Plus, Pencil, Trash2 } from 'lucide-react';
 import { Column } from '../types';
 import { useBoardStore } from '../store/useBoardStore';
@@ -17,24 +18,49 @@ export default function KanbanColumn({ column }: KanbanColumnProps) {
   const [showAddTask, setShowAddTask] = useState(false);
   const [showEditColumn, setShowEditColumn] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const tasks = getTasksByColumn(column.id);
-  
+
   const { setNodeRef } = useDroppable({
     id: column.id,
   });
 
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setSortableRef,
+    transform,
+    transition,
+  } = useSortable({ id: column.id });
+
+  // Menü schließen bei Klick außerhalb
+  useEffect(() => {
+    if (!showMenu) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setShowMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showMenu]);
+
   const handleDeleteColumn = () => {
-    if (confirm(`Spalte "${column.title}" wirklich löschen? Alle Tasks in dieser Spalte werden ebenfalls gelöscht.`)) {
+    if (confirm(`Spalte "${column.title}" wirklich löschen? Alle Tasks in dieser Spalte werden gelöscht; Backlog-Ideen bleiben erhalten.`)) {
       deleteColumn(column.id);
     }
   };
 
   return (
     <>
-      <div className="flex flex-col w-80 flex-shrink-0 bg-gray-50 rounded-lg">
+      <div
+        ref={setSortableRef}
+        style={{ transform: CSS.Transform.toString(transform), transition }}
+        className="flex flex-col w-80 flex-shrink-0 bg-gray-50 rounded-lg"
+      >
         <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 cursor-grab" {...attributes} {...listeners}>
             {column.color && (
               <div
                 className="w-3 h-3 rounded-full"
@@ -45,7 +71,7 @@ export default function KanbanColumn({ column }: KanbanColumnProps) {
             <span className="text-sm text-gray-500">({tasks.length})</span>
           </div>
           
-          <div className="relative">
+          <div className="relative" ref={menuRef}>
             <button
               onClick={() => setShowMenu(!showMenu)}
               className="p-1 hover:bg-gray-200 rounded transition-colors"

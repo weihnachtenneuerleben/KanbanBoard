@@ -1,4 +1,5 @@
 import { User } from '../types';
+import { getInitials } from '../utils';
 
 interface UserAvatarProps {
   user: User;
@@ -7,15 +8,6 @@ interface UserAvatarProps {
 }
 
 export default function UserAvatar({ user, size = 'md', showName = false }: UserAvatarProps) {
-  const getInitials = (name: string) => {
-    return name
-      .split(' ')
-      .map(n => n.charAt(0))
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
-  };
-
   const sizes = {
     sm: 'w-6 h-6 text-xs',
     md: 'w-8 h-8 text-sm',
@@ -34,9 +26,9 @@ export default function UserAvatar({ user, size = 'md', showName = false }: User
       {showName && (
         <div className="flex flex-col">
           <span className="text-sm font-medium text-gray-900">{user.name}</span>
-          {user.role && (
-            <span className="text-xs text-gray-500">{user.role}</span>
-          )}
+          <span className="text-xs text-gray-500">
+            {user.role === 'admin' ? 'Admin' : 'Mitglied'}
+          </span>
         </div>
       )}
     </div>

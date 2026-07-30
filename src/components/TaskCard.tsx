@@ -3,23 +3,45 @@ import { CSS } from '@dnd-kit/utilities';
 import { Calendar, Tag } from 'lucide-react';
 import { format } from 'date-fns';
 import { de } from 'date-fns/locale/de';
-import { Task } from '../types';
+import { Task, User } from '../types';
 import { useState } from 'react';
 import EditTaskModal from './EditTaskModal';
 import SocialPlatformBadge from './SocialPlatformBadge';
 import UserAvatar from './UserAvatar';
 import { useBoardStore } from '../store/useBoardStore';
+import { htmlToText } from '../utils';
 
 interface TaskCardProps {
   task: Task;
   isDragging?: boolean;
 }
 
-export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
+// ponytail: bewusst in TaskCard/BacklogView/ListView dupliziert — der parallele
+// Datei-Zuschnitt erlaubt keine neue Shared-Datei; bei Gelegenheit extrahieren.
+function AssigneeStack({ ids }: { ids: string[] }) {
   const { getUser } = useBoardStore();
+  // fehlende IDs (z. B. gelöschte Profile) überspringen
+  const users = ids.map(id => getUser(id)).filter((u): u is User => !!u);
+  if (users.length === 0) return null;
+  return (
+    <div className="flex -space-x-2">
+      {users.slice(0, 3).map(user => (
+        <div key={user.id} className="rounded-full ring-2 ring-white">
+          <UserAvatar user={user} size="sm" />
+        </div>
+      ))}
+      {users.length > 3 && (
+        <div className="w-6 h-6 rounded-full bg-gray-200 text-gray-600 text-[10px] font-medium flex items-center justify-center ring-2 ring-white">
+          +{users.length - 3}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
   const [showEditModal, setShowEditModal] = useState(false);
-  const assignedUser = task.assigneeId ? getUser(task.assigneeId) : undefined;
-  
+
   const {
     attributes,
     listeners,
@@ -33,6 +55,8 @@ export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isSortableDragging ? 0.5 : 1,
+    // ohne task.color bleibt der linke Rand im border-gray-200 der Karte
+    ...(task.color ? { borderLeftColor: task.color } : {}),
   };
 
   const priorityColors = {
@@ -47,6 +71,9 @@ export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
     high: 'Hoch',
   };
 
+  const postPreview = htmlToText(task.postText);
+  const descPreview = htmlToText(task.description);
+
   return (
     <>
       <div
@@ -55,7 +82,7 @@ export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
         {...attributes}
         {...listeners}
         onClick={() => !isDragging && setShowEditModal(true)}
-        className={`bg-white p-4 rounded-lg shadow-sm border border-gray-200 cursor-pointer hover:shadow-md transition-shadow ${
+        className={`bg-white p-4 rounded-lg shadow-sm border border-gray-200 border-l-4 cursor-pointer hover:shadow-md transition-shadow ${
           isDragging ? 'shadow-xl' : ''
         }`}
       >
@@ -68,15 +95,15 @@ export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
           </span>
         </div>
 
-        {task.postText && (
+        {postPreview && (
           <div className="mb-3 p-2 bg-gray-50 rounded text-sm text-gray-700 line-clamp-2 border-l-2 border-blue-400">
-            {task.postText}
+            {postPreview}
           </div>
         )}
 
-        {task.description && (
+        {descPreview && (
           <p className="text-xs text-gray-500 mb-3 line-clamp-1">
-            {task.description}
+            {descPreview}
           </p>
         )}
 
@@ -110,21 +137,22 @@ export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
         </div>
 
         <div className="flex items-center justify-between text-xs text-gray-500">
-          {task.publishDate ? (
-            <div className="flex items-center gap-1 text-blue-600 font-medium">
-              <Calendar className="w-3 h-3" />
-              {format(task.publishDate, 'dd.MM. HH:mm', { locale: de })}
-            </div>
-          ) : task.dueDate ? (
-            <div className="flex items-center gap-1">
-              <Calendar className="w-3 h-3" />
-              {format(task.dueDate, 'dd.MM.yyyy', { locale: de })}
-            </div>
-          ) : <div></div>}
-          
-          {assignedUser && (
-            <UserAvatar user={assignedUser} size="sm" />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {task.publishDate && (
+              <div className="flex items-center gap-1 text-blue-600 font-medium">
+                <Calendar className="w-3 h-3" />
+                {format(task.publishDate, 'dd.MM. HH:mm', { locale: de })}
+              </div>
+            )}
+            {task.dueDate && (
+              <div className="flex items-center gap-1">
+                <Calendar className="w-3 h-3" />
+                bis {format(task.dueDate, 'dd.MM.yyyy', { locale: de })}
+              </div>
+            )}
+          </div>
+
+          <AssigneeStack ids={task.assigneeIds} />
         </div>
       </div>
 

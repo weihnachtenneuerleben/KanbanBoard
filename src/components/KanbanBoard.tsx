@@ -8,7 +8,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import { useBoardStore } from '../store/useBoardStore';
 import { Task } from '../types';
 import KanbanColumn from './KanbanColumn';
@@ -16,7 +16,7 @@ import TaskCard from './TaskCard';
 import AddColumnButton from './AddColumnButton';
 
 export default function KanbanBoard() {
-  const { currentBoard, moveTask } = useBoardStore();
+  const { currentBoard, moveTask, reorderColumns, getTasksByColumn } = useBoardStore();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const sensors = useSensors(
@@ -41,24 +41,34 @@ export default function KanbanBoard() {
 
     if (!over) return;
 
+    // Spalten-Reorder: active ist eine Spalten-ID
+    if (currentBoard?.columns.some(col => col.id === active.id)) {
+      if (active.id !== over.id) {
+        const sorted = [...currentBoard.columns].sort((a, b) => a.position - b.position);
+        const oldIndex = sorted.findIndex(col => col.id === active.id);
+        const newIndex = sorted.findIndex(col => col.id === over.id);
+        if (oldIndex !== -1 && newIndex !== -1) {
+          reorderColumns(arrayMove(sorted, oldIndex, newIndex));
+        }
+      }
+      return;
+    }
+
     const taskId = active.id as string;
     const overId = over.id as string;
 
     // Check if we're dropping over a column
     const targetColumn = currentBoard?.columns.find(col => col.id === overId);
     if (targetColumn) {
-      const tasksInColumn = currentBoard?.tasks.filter(t => t.columnId === targetColumn.id) || [];
-      moveTask(taskId, targetColumn.id, tasksInColumn.length);
+      // status-gefiltert — Backlog-Tasks zählen nicht mit
+      moveTask(taskId, targetColumn.id, getTasksByColumn(targetColumn.id).length);
       return;
     }
 
     // Check if we're dropping over a task
     const targetTask = currentBoard?.tasks.find(t => t.id === overId);
-    if (targetTask) {
-      const tasksInColumn = currentBoard?.tasks
-        .filter(t => t.columnId === targetTask.columnId)
-        .sort((a, b) => a.position - b.position) || [];
-      
+    if (targetTask && targetTask.columnId) {
+      const tasksInColumn = getTasksByColumn(targetTask.columnId);
       const targetIndex = tasksInColumn.findIndex(t => t.id === overId);
       moveTask(taskId, targetTask.columnId, targetIndex);
     }

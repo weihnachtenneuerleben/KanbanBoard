@@ -2,43 +2,65 @@ export type SocialPlatform = 'instagram' | 'tiktok' | 'linkedin' | 'facebook' | 
 
 export type TaskStatus = 'backlog' | 'active';
 
+export type Priority = 'low' | 'medium' | 'high';
+
+export type Role = 'admin' | 'member';
+
+// Entspricht einer Zeile in Supabase `profiles`
 export interface User {
   id: string;
   name: string;
   email: string;
-  avatar?: string; // URL zu einem Avatar-Bild
-  role?: string; // z.B. "Content Creator", "Manager", "Designer"
-  color?: string; // Farbe für Avatar-Badge
+  role: Role;
+  color: string;
+  settings?: UserSettings | null;
   createdAt: Date;
+}
+
+// Pro Nutzer gespeicherte Ansichts-Einstellungen (profiles.settings).
+// Die Default-Ansicht liegt fest im Code (DEFAULT_VIEW_SETTINGS im Store).
+export interface UserSettings {
+  view?: ViewType;
+  filter?: Filter;
+  listGroupByAssignee?: boolean;
 }
 
 export interface Task {
   id: string;
+  boardId: string;
+  columnId?: string; // undefined = Backlog-Idee ohne Spalte
+  status: TaskStatus;
   title: string;
-  description: string;
-  columnId: string;
+  description: string; // HTML (Rich Text)
+  postText?: string; // HTML (Rich Text)
+  color?: string; // frei wählbare Task-Farbe
+  priority: Priority;
+  publishDate?: Date; // wann geht der Post live (Kalender)
+  dueDate?: Date; // interne Deadline
+  tags: string[];
+  hashtags: string[];
+  platforms: SocialPlatform[];
+  mediaUrls: string[]; // Google-Drive-Links (Bilder/Audio)
+  assigneeIds: string[];
   position: number;
-  priority: 'low' | 'medium' | 'high';
-  status: TaskStatus; // 'backlog' = im Backlog, 'active' = auf Kanban Board
-  dueDate?: Date;
-  publishDate?: Date; // Wann soll der Post veröffentlicht werden?
   createdAt: Date;
   updatedAt: Date;
-  tags: string[];
-  assigneeId?: string; // User ID
-  platforms: SocialPlatform[]; // Welche Social Media Plattformen
-  mediaUrls?: string[]; // Links zu Bildern/Videos
-  postText?: string; // Der eigentliche Post-Text
-  hashtags?: string[]; // Hashtags für den Post
 }
 
 export interface Column {
   id: string;
+  boardId: string;
   title: string;
-  position: number;
   color?: string;
+  position: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface BoardSummary {
+  id: string;
+  title: string;
+  description?: string;
 }
 
 export interface Board {
@@ -47,21 +69,36 @@ export interface Board {
   description?: string;
   columns: Column[];
   tasks: Task[];
-  users: User[];
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface Comment {
+  id: string;
+  taskId: string;
+  authorId?: string;
+  text: string;
+  createdAt: Date;
+}
+
+export interface ProfileComment {
+  id: string;
+  profileId: string;
+  authorId?: string;
+  text: string;
+  createdAt: Date;
 }
 
 export type ViewType = 'kanban' | 'calendar' | 'list' | 'backlog';
 
 export interface Filter {
   searchQuery?: string;
-  priorities?: ('low' | 'medium' | 'high')[];
+  priorities?: Priority[];
   tags?: string[];
-  assigneeIds?: string[]; // User IDs
+  assigneeIds?: string[];
   platforms?: SocialPlatform[];
   dateRange?: {
     start: Date;
     end: Date;
-  };
+  }; // filtert auf publishDate
 }

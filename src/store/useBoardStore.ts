@@ -1,451 +1,614 @@
 import { create } from 'zustand';
-import { Board, Task, Column, ViewType, Filter, User } from '../types';
-import { storageAdapter, createDefaultBoard, generateId } from '../services/storage';
+import { Session } from '@supabase/supabase-js';
+import {
+  Board,
+  BoardSummary,
+  Column,
+  Filter,
+  Role,
+  Task,
+  TaskStatus,
+  User,
+  UserSettings,
+  ViewType,
+} from '../types';
+import * as repo from '../services/repo';
+import { supabase } from '../services/supabase';
+import { htmlToText } from '../utils';
+
+// Default-Ansicht: fest im Code (Entscheidung 2026-07-30).
+// "Zurück zum Standard" setzt hierauf zurück.
+export const DEFAULT_VIEW_SETTINGS: Required<UserSettings> = {
+  view: 'kanban',
+  filter: {},
+  listGroupByAssignee: false,
+};
+
+const LAST_BOARD_KEY = 'kanban_last_board';
 
 interface BoardState {
-  // State
+  // Auth
+  session: Session | null;
+  authReady: boolean; // getSession abgeschlossen → Login-Screen erst danach zeigen
+  passwordRecovery: boolean; // Nutzer kam über Passwort-Reset-Link
+  currentUser: User | null;
+
+  // Daten
+  users: User[];
+  boards: BoardSummary[];
   currentBoard: Board | null;
   currentView: ViewType;
   filter: Filter;
+  listGroupByAssignee: boolean;
   isLoading: boolean;
+  error: string | null;
+
+  // Auth actions
+  init: () => Promise<void>;
+  signIn: (email: string, password: string) => Promise<string | null>;
+  signOut: () => Promise<void>;
+  resetPassword: (email: string) => Promise<string | null>;
+  updatePassword: (password: string) => Promise<string | null>;
 
   // Board actions
-  loadBoard: (boardId: string) => Promise<void>;
-  initializeDefaultBoard: () => Promise<void>;
+  selectBoard: (boardId: string) => Promise<void>;
+  refresh: () => Promise<void>;
   updateBoardTitle: (title: string) => void;
-  
+
   // Column actions
   addColumn: (title: string, color?: string) => void;
   updateColumn: (columnId: string, updates: Partial<Column>) => void;
   deleteColumn: (columnId: string) => void;
   reorderColumns: (columns: Column[]) => void;
-  
+
   // Task actions
-  addTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'position'>) => void;
+  addTask: (task: Omit<Task, 'id' | 'boardId' | 'position' | 'createdAt' | 'updatedAt'>) => void;
   updateTask: (taskId: string, updates: Partial<Task>) => void;
   deleteTask: (taskId: string) => void;
   moveTask: (taskId: string, targetColumnId: string, newPosition: number) => void;
-  
+  moveTaskToBoard: (taskId: string) => void;
+  moveTaskToBacklog: (taskId: string) => void;
+
   // User actions
-  addUser: (user: Omit<User, 'id' | 'createdAt'>) => void;
-  updateUser: (userId: string, updates: Partial<User>) => void;
-  deleteUser: (userId: string) => void;
+  updateProfile: (userId: string, updates: { name?: string; color?: string }) => void;
+  setUserRole: (userId: string, role: Role) => void;
   getUser: (userId: string) => User | undefined;
-  
-  // View actions
+
+  // View actions (werden pro Nutzer in Supabase gespeichert)
   setView: (view: ViewType) => void;
   setFilter: (filter: Filter) => void;
-  
+  setListGroupByAssignee: (value: boolean) => void;
+  resetViewSettings: () => void;
+  clearError: () => void;
+
   // Computed
   getFilteredTasks: () => Task[];
   getTasksByColumn: (columnId: string) => Task[];
   getBacklogTasks: () => Task[];
   getActiveTasks: () => Task[];
-  moveTaskToBoard: (taskId: string) => void;
-  moveTaskToBacklog: (taskId: string) => void;
 }
 
-export const useBoardStore = create<BoardState>((set, get) => ({
-  currentBoard: null,
-  currentView: 'kanban',
-  filter: {},
-  isLoading: false,
+let initialized = false;
+let unsubscribeRealtime: (() => void) | null = null;
+let realtimeTimer: ReturnType<typeof setTimeout> | null = null;
+let settingsTimer: ReturnType<typeof setTimeout> | null = null;
+let errorTimer: ReturnType<typeof setTimeout> | null = null;
 
-  loadBoard: async (boardId: string) => {
-    set({ isLoading: true });
-    try {
-      const board = await storageAdapter.getBoard(boardId);
-      set({ currentBoard: board, isLoading: false });
-    } catch (error) {
-      console.error('Failed to load board:', error);
-      set({ isLoading: false });
-    }
-  },
-
-  initializeDefaultBoard: async () => {
-    set({ isLoading: true });
-    try {
-      const boards = await storageAdapter.getAllBoards();
-      
-      let board: Board;
-      if (boards.length === 0) {
-        board = createDefaultBoard();
-        await storageAdapter.saveBoard(board);
-      } else {
-        board = boards[0];
-      }
-      
-      set({ currentBoard: board, isLoading: false });
-    } catch (error) {
-      console.error('Failed to initialize board:', error);
-      set({ isLoading: false });
-    }
-  },
-
-  updateBoardTitle: (title: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const updatedBoard = {
-      ...currentBoard,
-      title,
-      updatedAt: new Date(),
+// settings kommen als JSON aus der DB — Date-Felder wiederbeleben
+function reviveSettings(settings: UserSettings | null | undefined): Required<UserSettings> {
+  if (!settings) return DEFAULT_VIEW_SETTINGS;
+  const filter: Filter = { ...(settings.filter ?? {}) };
+  if (filter.dateRange) {
+    filter.dateRange = {
+      start: new Date(filter.dateRange.start),
+      end: new Date(filter.dateRange.end),
     };
+  }
+  return {
+    view: settings.view ?? DEFAULT_VIEW_SETTINGS.view,
+    filter,
+    listGroupByAssignee: settings.listGroupByAssignee ?? false,
+  };
+}
 
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
+const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
 
-  addColumn: (title: string, color?: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const now = new Date();
-    const newColumn: Column = {
-      id: generateId(),
-      title,
-      color,
-      position: currentBoard.columns.length,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const updatedBoard = {
-      ...currentBoard,
-      columns: [...currentBoard.columns, newColumn],
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  updateColumn: (columnId: string, updates: Partial<Column>) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      columns: currentBoard.columns.map(col =>
-        col.id === columnId
-          ? { ...col, ...updates, updatedAt: now }
-          : col
-      ),
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  deleteColumn: (columnId: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      columns: currentBoard.columns.filter(col => col.id !== columnId),
-      tasks: currentBoard.tasks.filter(task => task.columnId !== columnId),
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  reorderColumns: (columns: Column[]) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      columns: columns.map((col, index) => ({ ...col, position: index })),
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  addTask: (taskData) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const now = new Date();
-    const tasksInColumn = currentBoard.tasks.filter(t => t.columnId === taskData.columnId);
-    
-    const newTask: Task = {
-      ...taskData,
-      id: generateId(),
-      position: tasksInColumn.length,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const updatedBoard = {
-      ...currentBoard,
-      tasks: [...currentBoard.tasks, newTask],
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  updateTask: (taskId: string, updates: Partial<Task>) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      tasks: currentBoard.tasks.map(task =>
-        task.id === taskId
-          ? { ...task, ...updates, updatedAt: now }
-          : task
-      ),
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  deleteTask: (taskId: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      tasks: currentBoard.tasks.filter(task => task.id !== taskId),
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  moveTask: (taskId: string, targetColumnId: string, newPosition: number) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
-
-    const task = currentBoard.tasks.find(t => t.id === taskId);
-    if (!task) return;
-
-    const now = new Date();
-    const tasksInTargetColumn = currentBoard.tasks
-      .filter(t => t.columnId === targetColumnId && t.id !== taskId)
-      .sort((a, b) => a.position - b.position);
-
-    tasksInTargetColumn.splice(newPosition, 0, { ...task, columnId: targetColumnId });
-
-    const updatedTasks = currentBoard.tasks.map(t => {
-      if (t.id === taskId) {
-        return { ...t, columnId: targetColumnId, position: newPosition, updatedAt: now };
-      }
-      
-      if (t.columnId === targetColumnId) {
-        const newPos = tasksInTargetColumn.findIndex(task => task.id === t.id);
-        return { ...t, position: newPos, updatedAt: now };
-      }
-      
-      return t;
+export const useBoardStore = create<BoardState>((set, get) => {
+  // Fehlerbehandlung für alle Schreib-Operationen: optimistisches Update ist
+  // schon gesetzt; schlägt das Persistieren fehl → Meldung + Refetch zum Heilen.
+  const persist = (op: () => Promise<unknown>) => {
+    op().catch((err: unknown) => {
+      console.error(err);
+      set({ error: err instanceof Error ? err.message : 'Speichern fehlgeschlagen' });
+      if (errorTimer) clearTimeout(errorTimer);
+      errorTimer = setTimeout(() => set({ error: null }), 8000);
+      void get().refresh();
     });
+  };
 
-    const updatedBoard = {
-      ...currentBoard,
-      tasks: updatedTasks,
-      updatedAt: now,
-    };
-
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
-
-  setView: (view: ViewType) => {
-    set({ currentView: view });
-  },
-
-  setFilter: (filter: Filter) => {
-    set({ filter });
-  },
-
-  getFilteredTasks: () => {
-    const { currentBoard, filter } = get();
-    if (!currentBoard) return [];
-
-    let tasks = [...currentBoard.tasks];
-
-    if (filter.searchQuery) {
-      const query = filter.searchQuery.toLowerCase();
-      tasks = tasks.filter(task =>
-        task.title.toLowerCase().includes(query) ||
-        task.description.toLowerCase().includes(query) ||
-        (task.postText && task.postText.toLowerCase().includes(query))
+  const saveSettings = (debounceMs = 800) => {
+    const { currentUser } = get();
+    if (!currentUser) return;
+    if (settingsTimer) clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(() => {
+      const { currentView, filter, listGroupByAssignee, currentUser: user } = get();
+      if (!user) return;
+      persist(() =>
+        repo.saveMySettings(user.id, { view: currentView, filter, listGroupByAssignee })
       );
-    }
+    }, debounceMs);
+  };
 
-    if (filter.priorities && filter.priorities.length > 0) {
-      tasks = tasks.filter(task => filter.priorities!.includes(task.priority));
-    }
+  const loadInitialData = async () => {
+    const { session } = get();
+    if (!session) return;
+    set({ isLoading: true });
+    try {
+      const [users, boards] = await Promise.all([repo.fetchProfiles(), repo.fetchBoards()]);
+      const currentUser = users.find(u => u.id === session.user.id) ?? null;
+      const settings = reviveSettings(currentUser?.settings);
 
-    if (filter.tags && filter.tags.length > 0) {
-      tasks = tasks.filter(task =>
-        task.tags.some(tag => filter.tags!.includes(tag))
-      );
-    }
+      const lastBoardId = localStorage.getItem(LAST_BOARD_KEY);
+      const boardId = boards.find(b => b.id === lastBoardId)?.id ?? boards[0]?.id;
+      const currentBoard = boardId ? await repo.fetchBoard(boardId) : null;
 
-    if (filter.assigneeIds && filter.assigneeIds.length > 0) {
-      tasks = tasks.filter(task =>
-        task.assigneeId && filter.assigneeIds!.includes(task.assigneeId)
-      );
-    }
-
-    if (filter.platforms && filter.platforms.length > 0) {
-      tasks = tasks.filter(task =>
-        task.platforms.some(platform => filter.platforms!.includes(platform))
-      );
-    }
-
-    if (filter.dateRange) {
-      tasks = tasks.filter(task => {
-        if (!task.dueDate) return false;
-        return task.dueDate >= filter.dateRange!.start &&
-               task.dueDate <= filter.dateRange!.end;
+      unsubscribeRealtime?.();
+      unsubscribeRealtime = repo.subscribeToChanges(() => {
+        if (realtimeTimer) clearTimeout(realtimeTimer);
+        realtimeTimer = setTimeout(() => void get().refresh(), 300);
       });
+
+      set({
+        users,
+        boards,
+        currentUser,
+        currentBoard,
+        currentView: settings.view,
+        filter: settings.filter,
+        listGroupByAssignee: settings.listGroupByAssignee,
+        isLoading: false,
+      });
+    } catch (err) {
+      console.error(err);
+      set({ isLoading: false, error: err instanceof Error ? err.message : 'Laden fehlgeschlagen' });
     }
+  };
 
-    return tasks;
-  },
+  return {
+    session: null,
+    authReady: false,
+    passwordRecovery: false,
+    currentUser: null,
+    users: [],
+    boards: [],
+    currentBoard: null,
+    currentView: DEFAULT_VIEW_SETTINGS.view,
+    filter: {},
+    listGroupByAssignee: false,
+    isLoading: false,
+    error: null,
 
-  getTasksByColumn: (columnId: string) => {
-    const filteredTasks = get().getFilteredTasks();
-    return filteredTasks
-      .filter(task => task.columnId === columnId && task.status === 'active')
-      .sort((a, b) => a.position - b.position);
-  },
+    init: async () => {
+      if (initialized) return; // React-StrictMode ruft Effekte doppelt auf
+      initialized = true;
 
-  getBacklogTasks: () => {
-    const filteredTasks = get().getFilteredTasks();
-    return filteredTasks
-      .filter(task => task.status === 'backlog')
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  },
+      supabase.auth.onAuthStateChange((event, session) => {
+        const hadSession = !!get().session;
+        if (event === 'PASSWORD_RECOVERY') set({ passwordRecovery: true });
+        set({ session, authReady: true });
+        if (session && !hadSession) void loadInitialData();
+        if (!session && hadSession) {
+          unsubscribeRealtime?.();
+          unsubscribeRealtime = null;
+          set({
+            currentUser: null,
+            users: [],
+            boards: [],
+            currentBoard: null,
+            filter: {},
+            currentView: DEFAULT_VIEW_SETTINGS.view,
+          });
+        }
+      });
 
-  getActiveTasks: () => {
-    const filteredTasks = get().getFilteredTasks();
-    return filteredTasks.filter(task => task.status === 'active');
-  },
+      const { data } = await supabase.auth.getSession();
+      set({ session: data.session, authReady: true });
+      if (data.session) await loadInitialData();
+    },
 
-  moveTaskToBoard: (taskId: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
+    signIn: async (email, password) => {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      return error ? error.message : null;
+    },
 
-    const task = currentBoard.tasks.find(t => t.id === taskId);
-    if (!task || task.status === 'active') return;
+    signOut: async () => {
+      await supabase.auth.signOut();
+    },
 
-    // Move to first column
-    const firstColumn = currentBoard.columns.sort((a, b) => a.position - b.position)[0];
-    if (!firstColumn) return;
+    resetPassword: async email => {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
+      return error ? error.message : null;
+    },
 
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      tasks: currentBoard.tasks.map(t =>
-        t.id === taskId
-          ? { ...t, status: 'active' as const, columnId: firstColumn.id, position: 0, updatedAt: now }
-          : t
-      ),
-      updatedAt: now,
-    };
+    updatePassword: async password => {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (!error) set({ passwordRecovery: false });
+      return error ? error.message : null;
+    },
 
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
+    selectBoard: async boardId => {
+      localStorage.setItem(LAST_BOARD_KEY, boardId);
+      set({ isLoading: true });
+      try {
+        const board = await repo.fetchBoard(boardId);
+        set({ currentBoard: board, isLoading: false });
+      } catch (err) {
+        console.error(err);
+        set({ isLoading: false, error: 'Board konnte nicht geladen werden' });
+      }
+    },
 
-  moveTaskToBacklog: (taskId: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
+    // Stiller Refetch (Realtime / nach Fehlern) — kein Loading-Spinner
+    refresh: async () => {
+      const { session, currentBoard } = get();
+      if (!session) return;
+      try {
+        const [users, boards, board] = await Promise.all([
+          repo.fetchProfiles(),
+          repo.fetchBoards(),
+          currentBoard ? repo.fetchBoard(currentBoard.id) : Promise.resolve(null),
+        ]);
+        const currentUser = users.find(u => u.id === session.user.id) ?? null;
+        set({
+          users,
+          boards,
+          currentUser,
+          currentBoard: board ?? (boards[0] ? await repo.fetchBoard(boards[0].id) : null),
+        });
+      } catch (err) {
+        console.error('Refresh fehlgeschlagen:', err);
+      }
+    },
 
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      tasks: currentBoard.tasks.map(t =>
-        t.id === taskId
-          ? { ...t, status: 'backlog' as const, updatedAt: now }
-          : t
-      ),
-      updatedAt: now,
-    };
+    updateBoardTitle: (title: string) => {
+      const { currentBoard, boards } = get();
+      if (!currentBoard) return;
+      set({
+        currentBoard: { ...currentBoard, title },
+        boards: boards.map(b => (b.id === currentBoard.id ? { ...b, title } : b)),
+      });
+      persist(() => repo.updateBoard(currentBoard.id, { title }));
+    },
 
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
+    addColumn: (title, color) => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      const now = new Date();
+      const newColumn: Column = {
+        id: repo.generateId(),
+        boardId: currentBoard.id,
+        title,
+        color,
+        position: currentBoard.columns.length,
+        createdAt: now,
+        updatedAt: now,
+      };
+      set({ currentBoard: { ...currentBoard, columns: [...currentBoard.columns, newColumn] } });
+      persist(() => repo.createColumn(newColumn));
+    },
 
-  addUser: (userData) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
+    updateColumn: (columnId, updates) => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      set({
+        currentBoard: {
+          ...currentBoard,
+          columns: currentBoard.columns.map(col =>
+            col.id === columnId ? { ...col, ...updates, updatedAt: new Date() } : col
+          ),
+        },
+      });
+      persist(() => repo.updateColumn(columnId, updates));
+    },
 
-    const now = new Date();
-    const newUser: User = {
-      ...userData,
-      id: generateId(),
-      createdAt: now,
-    };
+    deleteColumn: columnId => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      // Nur Tasks dieser Spalte verschwinden (DB: FK cascade).
+      // Backlog-Ideen haben keine columnId und bleiben erhalten.
+      set({
+        currentBoard: {
+          ...currentBoard,
+          columns: currentBoard.columns.filter(col => col.id !== columnId),
+          tasks: currentBoard.tasks.filter(task => task.columnId !== columnId),
+        },
+      });
+      persist(() => repo.deleteColumn(columnId));
+    },
 
-    const updatedBoard = {
-      ...currentBoard,
-      users: [...currentBoard.users, newUser],
-      updatedAt: now,
-    };
+    reorderColumns: columns => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      const renumbered = columns.map((col, index) => ({ ...col, position: index }));
+      set({ currentBoard: { ...currentBoard, columns: renumbered } });
+      persist(() =>
+        repo.updateColumnPositions(renumbered.map(c => ({ id: c.id, position: c.position })))
+      );
+    },
 
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
+    addTask: taskData => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      const now = new Date();
+      const position =
+        taskData.status === 'active' && taskData.columnId
+          ? currentBoard.tasks.filter(
+              t => t.columnId === taskData.columnId && t.status === 'active'
+            ).length
+          : 0;
+      const newTask: Task = {
+        ...taskData,
+        id: repo.generateId(),
+        boardId: currentBoard.id,
+        position,
+        createdAt: now,
+        updatedAt: now,
+      };
+      set({ currentBoard: { ...currentBoard, tasks: [...currentBoard.tasks, newTask] } });
+      persist(() => repo.createTask(newTask));
+    },
 
-  updateUser: (userId: string, updates: Partial<User>) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
+    updateTask: (taskId, updates) => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      set({
+        currentBoard: {
+          ...currentBoard,
+          tasks: currentBoard.tasks.map(task =>
+            task.id === taskId ? { ...task, ...updates, updatedAt: new Date() } : task
+          ),
+        },
+      });
+      persist(() => repo.updateTask(taskId, updates));
+    },
 
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      users: currentBoard.users.map(user =>
-        user.id === userId ? { ...user, ...updates } : user
-      ),
-      updatedAt: now,
-    };
+    deleteTask: taskId => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      set({
+        currentBoard: {
+          ...currentBoard,
+          tasks: currentBoard.tasks.filter(task => task.id !== taskId),
+        },
+      });
+      persist(() => repo.deleteTask(taskId));
+    },
 
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
+    moveTask: (taskId, targetColumnId, newPosition) => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      const task = currentBoard.tasks.find(t => t.id === taskId);
+      if (!task) return;
 
-  deleteUser: (userId: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return;
+      const activeIn = (columnId: string | undefined) =>
+        currentBoard.tasks
+          .filter(t => t.columnId === columnId && t.status === 'active' && t.id !== taskId)
+          .sort(byPosition);
 
-    const now = new Date();
-    const updatedBoard = {
-      ...currentBoard,
-      users: currentBoard.users.filter(user => user.id !== userId),
-      // Remove user assignment from tasks
-      tasks: currentBoard.tasks.map(task =>
-        task.assigneeId === userId ? { ...task, assigneeId: undefined } : task
-      ),
-      updatedAt: now,
-    };
+      // Zielspalte: Task einfügen, alles neu durchnummerieren
+      const target = activeIn(targetColumnId);
+      const clamped = Math.max(0, Math.min(newPosition, target.length));
+      const moved: Task = {
+        ...task,
+        columnId: targetColumnId,
+        status: 'active',
+        updatedAt: new Date(),
+      };
+      target.splice(clamped, 0, moved);
 
-    set({ currentBoard: updatedBoard });
-    storageAdapter.saveBoard(updatedBoard);
-  },
+      const changes = new Map<string, { columnId?: string; status?: TaskStatus; position: number }>();
+      target.forEach((t, index) => {
+        if (t.id === taskId) {
+          changes.set(t.id, { columnId: targetColumnId, status: 'active', position: index });
+        } else if (t.position !== index) {
+          changes.set(t.id, { position: index });
+        }
+      });
 
-  getUser: (userId: string) => {
-    const { currentBoard } = get();
-    if (!currentBoard) return undefined;
-    return currentBoard.users.find(user => user.id === userId);
-  },
-}));
+      // Quellspalte kompaktieren (Lücken schließen), falls Spaltenwechsel
+      if (task.columnId !== targetColumnId) {
+        activeIn(task.columnId).forEach((t, index) => {
+          if (t.position !== index) changes.set(t.id, { position: index });
+        });
+      }
+
+      set({
+        currentBoard: {
+          ...currentBoard,
+          tasks: currentBoard.tasks.map(t => {
+            const change = changes.get(t.id);
+            if (!change) return t;
+            return {
+              ...t,
+              ...change,
+              updatedAt: t.id === taskId ? moved.updatedAt : t.updatedAt,
+            };
+          }),
+        },
+      });
+      persist(() =>
+        repo.updateTaskPositions(
+          Array.from(changes.entries()).map(([id, change]) => ({ id, ...change }))
+        )
+      );
+    },
+
+    moveTaskToBoard: taskId => {
+      const { currentBoard, moveTask } = get();
+      if (!currentBoard) return;
+      const task = currentBoard.tasks.find(t => t.id === taskId);
+      if (!task || task.status === 'active') return;
+      const firstColumn = [...currentBoard.columns].sort(byPosition)[0];
+      if (!firstColumn) return;
+      // ans Ende der ersten Spalte
+      const end = currentBoard.tasks.filter(
+        t => t.columnId === firstColumn.id && t.status === 'active'
+      ).length;
+      moveTask(taskId, firstColumn.id, end);
+    },
+
+    moveTaskToBacklog: taskId => {
+      const { currentBoard } = get();
+      if (!currentBoard) return;
+      const task = currentBoard.tasks.find(t => t.id === taskId);
+      if (!task) return;
+
+      const changes: { id: string; columnId?: string; status?: TaskStatus; position: number }[] = [
+        { id: taskId, columnId: undefined, status: 'backlog', position: 0 },
+      ];
+      // Quellspalte kompaktieren
+      currentBoard.tasks
+        .filter(t => t.columnId === task.columnId && t.status === 'active' && t.id !== taskId)
+        .sort(byPosition)
+        .forEach((t, index) => {
+          if (t.position !== index) changes.push({ id: t.id, position: index });
+        });
+
+      set({
+        currentBoard: {
+          ...currentBoard,
+          tasks: currentBoard.tasks.map(t => {
+            const change = changes.find(c => c.id === t.id);
+            if (!change) return t;
+            return {
+              ...t,
+              position: change.position,
+              ...(t.id === taskId
+                ? { status: 'backlog' as const, columnId: undefined, updatedAt: new Date() }
+                : {}),
+            };
+          }),
+        },
+      });
+      persist(() => repo.updateTaskPositions(changes));
+    },
+
+    updateProfile: (userId, updates) => {
+      const { users, currentUser } = get();
+      set({
+        users: users.map(u => (u.id === userId ? { ...u, ...updates } : u)),
+        currentUser:
+          currentUser?.id === userId ? { ...currentUser, ...updates } : currentUser,
+      });
+      persist(() => repo.updateProfile(userId, updates));
+    },
+
+    setUserRole: (userId, role) => {
+      const { users } = get();
+      set({ users: users.map(u => (u.id === userId ? { ...u, role } : u)) });
+      persist(() => repo.setUserRole(userId, role));
+    },
+
+    getUser: userId => get().users.find(user => user.id === userId),
+
+    setView: view => {
+      set({ currentView: view });
+      saveSettings(0);
+    },
+
+    setFilter: filter => {
+      set({ filter });
+      saveSettings(); // debounced — Suchfeld feuert pro Tastendruck
+    },
+
+    setListGroupByAssignee: value => {
+      set({ listGroupByAssignee: value });
+      saveSettings(0);
+    },
+
+    resetViewSettings: () => {
+      const { currentUser } = get();
+      set({
+        currentView: DEFAULT_VIEW_SETTINGS.view,
+        filter: DEFAULT_VIEW_SETTINGS.filter,
+        listGroupByAssignee: DEFAULT_VIEW_SETTINGS.listGroupByAssignee,
+      });
+      if (settingsTimer) clearTimeout(settingsTimer);
+      if (currentUser) persist(() => repo.saveMySettings(currentUser.id, null));
+    },
+
+    clearError: () => set({ error: null }),
+
+    getFilteredTasks: () => {
+      const { currentBoard, filter } = get();
+      if (!currentBoard) return [];
+
+      let tasks = [...currentBoard.tasks];
+
+      if (filter.searchQuery) {
+        const query = filter.searchQuery.toLowerCase();
+        tasks = tasks.filter(
+          task =>
+            task.title.toLowerCase().includes(query) ||
+            htmlToText(task.description).toLowerCase().includes(query) ||
+            htmlToText(task.postText).toLowerCase().includes(query)
+        );
+      }
+
+      if (filter.priorities && filter.priorities.length > 0) {
+        tasks = tasks.filter(task => filter.priorities!.includes(task.priority));
+      }
+
+      if (filter.tags && filter.tags.length > 0) {
+        tasks = tasks.filter(task => task.tags.some(tag => filter.tags!.includes(tag)));
+      }
+
+      if (filter.assigneeIds && filter.assigneeIds.length > 0) {
+        tasks = tasks.filter(task =>
+          task.assigneeIds.some(id => filter.assigneeIds!.includes(id))
+        );
+      }
+
+      if (filter.platforms && filter.platforms.length > 0) {
+        tasks = tasks.filter(task =>
+          task.platforms.some(platform => filter.platforms!.includes(platform))
+        );
+      }
+
+      if (filter.dateRange) {
+        // filtert auf publishDate (Entscheidung: Kalender & Datumsfilter = Veröffentlichung)
+        tasks = tasks.filter(task => {
+          if (!task.publishDate) return false;
+          return (
+            task.publishDate >= filter.dateRange!.start &&
+            task.publishDate <= filter.dateRange!.end
+          );
+        });
+      }
+
+      return tasks;
+    },
+
+    getTasksByColumn: columnId => {
+      return get()
+        .getFilteredTasks()
+        .filter(task => task.columnId === columnId && task.status === 'active')
+        .sort(byPosition);
+    },
+
+    getBacklogTasks: () => {
+      return get()
+        .getFilteredTasks()
+        .filter(task => task.status === 'backlog')
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    },
+
+    getActiveTasks: () => {
+      return get()
+        .getFilteredTasks()
+        .filter(task => task.status === 'active');
+    },
+  };
+});

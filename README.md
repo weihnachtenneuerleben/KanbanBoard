@@ -1,242 +1,136 @@
 # Social Media Management Board
 
-Ein vollwertiges Social Media Management Tool für Teams, entwickelt mit React, TypeScript und Tailwind CSS. Perfekt für die Planung, Organisation und Veröffentlichung von Social Media Content über mehrere Plattformen hinweg.
+Ein Social Media Management Tool für Teams — React, TypeScript, Tailwind CSS und Supabase als Backend (Auth, Datenbank, Realtime). Für die Planung, Organisation und Veröffentlichung von Social Media Content über mehrere Plattformen hinweg.
 
 ## Features
 
+### Backend & Kollaboration
+- **Supabase-Backend**: PostgreSQL, Row Level Security, Realtime — Änderungen sind sofort für alle Teammitglieder sichtbar
+- **Auth invite-only**: Kein Self-Signup; Nutzer werden im Supabase-Dashboard eingeladen (Passwort-Reset per E-Mail funktioniert)
+- **Multi-Board**: Board-Umschalter im Header; das zweite Board sehen nur berechtigte Nutzer
+- **Rollen**: `admin` und `member` (siehe [Berechtigungen](#berechtigungen))
+- **Kommentare**: Kommentare an Tasks (alle) und Personen-Notizen an Profilen (nur Admins)
+- **Pro Nutzer gespeicherte Ansicht**: Ansicht, Filter und Listen-Gruppierung werden pro Nutzer in Supabase gespeichert; „Zurück zum Standard" setzt auf die fest im Code definierte Default-Ansicht zurück
+
 ### Ansichten
-- **Backlog**: Sammlung aller Post-Ideen ohne Zuweisung oder Fortschritt
-- **Kanban-Board**: Klassische Spalten-Ansicht für aktive Posts mit Drag & Drop
-- **Kalender**: Zeitliche Übersicht nach Veröffentlichungsdatum
-- **Listen-Ansicht**: Tabellarische Darstellung mit Sortierung
+- **Backlog**: Post-Ideen ohne Spalte sammeln, per Klick aufs Board schieben
+- **Kanban-Board**: Spalten-Ansicht mit Drag & Drop — auch die Spalten selbst lassen sich per Drag & Drop umsortieren
+- **Kalender**: Monats- und Tagesansicht auf Basis des Veröffentlichungsdatums (`publishDate`), inkl. Bereich „Ohne Termin"
+- **Listen-Ansicht**: Tabellarisch, sortierbar, optional gruppiert nach zugewiesener Person (Arbeitslast-Übersicht)
 
-### Social Media Funktionen
-- **Multi-Platform Support**: Instagram, TikTok, LinkedIn, Facebook, Twitter/X, YouTube
-- **Post-Text**: Direkter Post-Text mit Zeichenzähler
-- **Hashtags**: Separate Hashtag-Verwaltung
-- **Veröffentlichungsdatum**: Genaue Planung mit Datum und Uhrzeit
-- **Medien-Links**: URLs zu Bildern/Videos für jeden Post
-- **Platform-Badges**: Visuelle Kennzeichnung der Zielplattformen
-
-### Team-Management
-- **User-Verwaltung**: 
-  - Team-Mitglieder anlegen, bearbeiten und löschen
-  - Profile mit Name, E-Mail und Rolle
-  - Farbige Avatars für visuelle Unterscheidung
-  - User-Dropdown in allen Task-Formularen
-- **Zuweisungen**: 
-  - Posts einzelnen Team-Mitgliedern zuweisen
-  - User-Avatars in allen Ansichten sichtbar
-  - Filter nach zugewiesenen Personen
-
-### Workflow-Management
-- **Backlog-System**: 
-  - Ideen sammeln ohne sofortige Zuweisung
-  - Mit einem Klick ins Kanban-Board verschieben
-  - Nur aktive Posts erscheinen auf dem Board
-- **Status-Tracking**: Automatische Unterscheidung zwischen Backlog und aktiven Posts
-- **Team-Kollaboration**: Echtzeit-Updates bei Backend-Integration
-- **Prioritäten**: Niedrig, Mittel, Hoch
-
-### Spalten-Management
-- Vordefinierte Spalten für Social Media Workflow:
-  - Idee
-  - In Bearbeitung
-  - Review
-  - Bereit zum Posten
-  - Veröffentlicht
-- Spalten anpassbar (erstellen, bearbeiten, löschen, umbenennen)
-- Farben für visuelle Unterscheidung
+### Tasks & Social Media
+- **Multi-Platform**: Instagram, TikTok, LinkedIn, Facebook, Twitter/X, YouTube
+- **Rich Text (Tiptap)**: Post-Text und Notizen/Beschreibung als formatierter Text, mit Zeichenzähler auf Klartext-Basis
+- **Multi-Assignee**: Tasks können mehreren Personen zugewiesen werden
+- **Zwei Datumsfelder**: `publishDate` (wann geht der Post live — steuert Kalender und Datumsfilter) und `dueDate` (interne Deadline)
+- **Task-Farben**: Frei wählbare Farbe pro Task
+- **Medien-Links via Google Drive**: Drive-Links werden direkt eingebettet, Audio-Dateien bekommen einen Player
+- **Hashtags & Tags**: Getrennt verwaltet
 
 ### Filter & Suche
-- Volltextsuche in Titel, Beschreibung und Post-Text
-- Filter nach Priorität
-- Filter nach Tags
-- Filter nach Social Media Plattform
-- Filter nach zugewiesenen Team-Mitgliedern
-- Alle Filter kombinierbar
+- Volltextsuche in Titel, Notizen und Post-Text
+- Filter nach Priorität, Tags, Plattform, zugewiesener Person und Zeitraum (auf `publishDate`)
+- Alle Filter kombinierbar, werden pro Nutzer gespeichert
 
-### Datenspeicherung & Echtzeit-Kollaboration
-- **Aktuell**: LocalStorage (Daten bleiben im Browser)
-- **Vorbereitet für Echtzeit-Updates**: 
-  - Firebase Realtime Database Adapter (mit Code-Beispielen)
-  - Supabase Realtime Adapter (mit Code-Beispielen)
-  - Wenn Backend aktiviert: **Alle Änderungen werden sofort für alle Teammitglieder sichtbar!**
+## Setup
 
-## Installation
+1. Dependencies installieren:
+   ```bash
+   npm install
+   ```
+2. `.env.local` im Projekt-Root anlegen:
+   ```
+   VITE_SUPABASE_URL=https://<projekt>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<anon-key>
+   ```
+3. `supabase/schema.sql` im Supabase SQL Editor ausführen (legt Tabellen, RLS-Policies, RPCs und die Default-Boards an).
+4. Signup deaktivieren und ersten Nutzer einladen:
+   - Dashboard → Authentication → Sign In / Up → „Allow new users to sign up" **ausschalten**
+   - Dashboard → Authentication → Users → „Invite user" — der **erste** eingeladene Nutzer wird automatisch Admin
+5. Starten:
+   ```bash
+   npm run dev
+   ```
+   Die App öffnet sich unter `http://localhost:5173`.
 
-```bash
-# Dependencies installieren
-npm install
+## Scripts
 
-# Development-Server starten
-npm run dev
+| Script | Zweck |
+|---|---|
+| `npm run dev` | Development-Server (Vite) |
+| `npm run build` | Type-Check + Production-Build nach `dist/` |
+| `npm run preview` | Production-Build lokal testen |
+| `npm run lint` | ESLint (keine Warnungen erlaubt) |
+| `npm run test` | Vitest (Store-Tests) |
 
-# Production-Build erstellen
-npm run build
+## Berechtigungen
 
-# Production-Build testen
-npm run preview
-```
-
-Die App öffnet sich unter `http://localhost:5173`
+- **member**: sieht die Boards, bei denen er in `board_members` eingetragen ist (Board 1 bekommt jeder automatisch beim ersten Login).
+- **admin**: sieht alle Boards, kann Rollen ändern und Personen-Notizen an Profilen lesen/schreiben.
+- **Rollen ändern**: über die Team-Verwaltung in der UI (ruft die RPC `set_user_role` auf — nur Admins dürfen das, erzwungen in der Datenbank).
+- **Board-2-Zugriff für Member**: per SQL im Supabase-Dashboard einen `board_members`-Eintrag anlegen:
+  ```sql
+  insert into board_members (board_id, user_id)
+  values ('<board-id>', '<user-id>');
+  ```
+  Board-IDs stehen in `boards`, User-IDs in `profiles`.
 
 ## Technologie-Stack
 
-- **React 18** - UI Framework
-- **TypeScript** - Type Safety
-- **Vite** - Build Tool & Dev Server
-- **Tailwind CSS** - Styling
-- **Zustand** - State Management
-- **dnd-kit** - Drag & Drop
-- **date-fns** - Datums-Handling
-- **Lucide React** - Icons
+- **React 18** + **TypeScript** — UI
+- **Vite** — Build Tool & Dev Server
+- **Supabase** — Auth, PostgreSQL, Row Level Security, Realtime
+- **Tailwind CSS** — Styling
+- **Zustand** — State Management
+- **dnd-kit** — Drag & Drop
+- **Tiptap** — Rich-Text-Editor
+- **date-fns** — Datums-Handling
+- **Lucide React** — Icons
+- **Vitest** — Tests
 
 ## Projekt-Struktur
 
 ```
 src/
-├── components/          # React-Komponenten
+├── components/
 │   ├── BacklogView.tsx          # Backlog-Ansicht
-│   ├── KanbanBoard.tsx          # Kanban-Board
-│   ├── CalendarView.tsx         # Kalender
-│   ├── ListView.tsx             # Listen-Ansicht
-│   ├── SocialPlatformBadge.tsx  # Platform-Icons
+│   ├── KanbanBoard.tsx          # Kanban-Board (inkl. Spalten-Reorder)
+│   ├── KanbanColumn.tsx         # Einzelne Spalte
+│   ├── CalendarView.tsx         # Kalender (Monat/Tag, "Ohne Termin")
+│   ├── ListView.tsx             # Liste (optional nach Person gruppiert)
 │   ├── AddTaskModal.tsx         # Post erstellen
-│   ├── EditTaskModal.tsx        # Post bearbeiten
-│   ├── Header.tsx               # Navigation
+│   ├── EditTaskModal.tsx        # Post bearbeiten (inkl. Kommentare)
+│   ├── RichTextEditor.tsx       # Tiptap-Editor
+│   ├── LoginScreen.tsx          # Login / Passwort-Reset
+│   ├── UserManagement.tsx       # Team, Rollen, Personen-Notizen
 │   ├── FilterBar.tsx            # Filter & Suche
+│   ├── Header.tsx               # Navigation & Board-Umschalter
 │   └── ...
-├── store/              # Zustand State Management
-│   └── useBoardStore.ts
-├── services/           # Storage-Abstraktionsschicht
-│   ├── storage.ts              # LocalStorage (aktiv)
-│   ├── firebaseAdapter.ts      # Firebase Realtime (Beispiel)
-│   └── supabaseAdapter.ts      # Supabase Realtime (Beispiel)
-├── types/              # TypeScript Types
-│   └── index.ts
-├── App.tsx             # Haupt-App-Komponente
-└── main.tsx            # Entry Point
+├── store/
+│   ├── useBoardStore.ts         # Zustand-Store (Auth, Boards, Tasks, Ansicht)
+│   └── useBoardStore.test.ts    # Store-Tests (Vitest)
+├── services/
+│   ├── supabase.ts              # Supabase-Client
+│   └── repo.ts                  # Repository (Queries, Realtime, RPCs)
+├── types/
+│   └── index.ts                 # TypeScript-Typen
+├── utils.ts                     # htmlToText, driveDirectUrl, isAudioUrl, ...
+├── App.tsx
+└── main.tsx
+supabase/
+└── schema.sql                   # Tabellen, RLS, RPCs, Seed-Daten
+public/
+└── _redirects                   # SPA-Fallback für Netlify
 ```
 
-## Backend-Integration für Echtzeit-Kollaboration
+## Deployment (Netlify)
 
-### Option 1: Firebase Realtime Database
+1. Repo in Netlify verbinden
+2. Build-Command: `npm run build`, Publish-Directory: `dist`
+3. Environment-Variablen setzen: `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY`
+4. `public/_redirects` liegt im Repo — der SPA-Fallback funktioniert damit ohne weitere Konfiguration
 
-**Vorteile:**
-- Echtzeit-Updates out of the box
-- Einfach zu konfigurieren
-- Kostenloser Tier verfügbar
-
-**Setup:**
-1. Siehe detaillierte Anleitung in `src/services/firebaseAdapter.ts`
-2. `npm install firebase`
-3. Firebase-Projekt erstellen und Config in .env eintragen
-4. In `src/services/storage.ts`: `export const storageAdapter = new FirebaseAdapter()`
-
-**Echtzeit-Feature:**
-```typescript
-// Automatische Updates wenn andere Teammitglieder etwas ändern
-subscribeToBoard(boardId, (updatedBoard) => {
-  // Board wird automatisch aktualisiert!
-});
-```
-
-### Option 2: Supabase Realtime
-
-**Vorteile:**
-- PostgreSQL Backend (sehr robust)
-- Row Level Security
-- Kostenloser Tier verfügbar
-- Open Source
-
-**Setup:**
-1. Siehe detaillierte Anleitung in `src/services/supabaseAdapter.ts`
-2. `npm install @supabase/supabase-js`
-3. Supabase-Projekt erstellen und Datenbank-Schema anlegen
-4. Config in .env eintragen
-5. In `src/services/storage.ts`: `export const storageAdapter = new SupabaseAdapter()`
-
-**Echtzeit-Feature:**
-```typescript
-// Ändert User A die Beschreibung, sieht User B es sofort!
-channel.on('postgres_changes', { ... }, (payload) => {
-  // Automatisches Update!
-});
-```
-
-### Option 3: Eigener Server
-
-Implementiere das `StorageAdapter` Interface für deine eigene API:
-
-```typescript
-class CustomApiAdapter implements StorageAdapter {
-  async getBoard(boardId: string): Promise<Board | null> {
-    const response = await fetch(`/api/boards/${boardId}`);
-    return response.json();
-  }
-  
-  async saveBoard(board: Board): Promise<void> {
-    await fetch(`/api/boards/${board.id}`, {
-      method: 'PUT',
-      body: JSON.stringify(board),
-    });
-  }
-  
-  // WebSocket für Echtzeit-Updates
-  subscribeToBoard(boardId: string, callback: Function) {
-    const ws = new WebSocket(`ws://your-server/boards/${boardId}`);
-    ws.onmessage = (event) => callback(JSON.parse(event.data));
-    return () => ws.close();
-  }
-}
-```
-
-## Verwendung
-
-### Team-Management
-
-1. **Team-Mitglieder anlegen**
-   - Klicke auf "Team (N)" Button im Header
-   - Klicke "Neues Team-Mitglied hinzufügen"
-   - Name, E-Mail und Rolle eingeben
-   - Wähle eine Avatar-Farbe
-   - Das System startet mit 2 Beispiel-Usern
-
-2. **User zuweisen**
-   - Beim Erstellen oder Bearbeiten eines Posts
-   - Dropdown "Zugewiesen an" mit allen Team-Mitgliedern
-   - User-Avatar erscheint dann auf dem Task in allen Ansichten
-
-### Workflow für Social Media Posts
-
-1. **Ideen sammeln im Backlog**
-   - Klicke auf "Neue Post-Idee" im Backlog
-   - Gib Titel, Post-Text, Hashtags ein
-   - Wähle Zielplattformen (Instagram, TikTok, etc.)
-   - Optional: Weise direkt einem Team-Mitglied zu
-   - Idee bleibt im Backlog bis sie bereit ist
-
-2. **Post aktivieren**
-   - Klicke auf Play-Button bei einer Idee
-   - Post erscheint automatisch in der ersten Spalte des Kanban-Boards
-   - Weise Teammitglied zu falls noch nicht geschehen
-
-3. **Durch Workflow bewegen**
-   - Drag & Drop zwischen Spalten (Idee → In Bearbeitung → Review → Bereit → Veröffentlicht)
-   - Setze Veröffentlichungsdatum
-   - Team sieht alle Änderungen (mit Backend) in Echtzeit
-   - User-Avatare zeigen wer woran arbeitet
-
-4. **Planung im Kalender**
-   - Kalender-Ansicht zeigt alle Posts nach Veröffentlichungsdatum
-   - Farbcodierung nach Priorität
-   - Schneller Überblick über kommende Posts
-
-5. **Übersicht in der Liste**
-   - Alle Posts in tabellarischer Form mit User-Avataren
-   - Sortieren nach Datum, Priorität, Spalte
-   - Filtern nach Plattform, Tags, Priorität, zugewiesenen Personen
+**Hinweis Supabase Free Tier**: Das Projekt pausiert nach ca. einer Woche Inaktivität. Dann im Supabase-Dashboard das Projekt wieder aufwecken („Restore project").
 
 ## Lizenz
 

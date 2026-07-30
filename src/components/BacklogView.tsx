@@ -3,14 +3,38 @@ import { Calendar, Tag, ArrowRight, Play } from 'lucide-react';
 import { format } from 'date-fns';
 import { de } from 'date-fns/locale/de';
 import { useBoardStore } from '../store/useBoardStore';
-import { Task } from '../types';
+import { Task, User } from '../types';
+import { htmlToText } from '../utils';
 import EditTaskModal from './EditTaskModal';
 import AddTaskModal from './AddTaskModal';
 import SocialPlatformBadge from './SocialPlatformBadge';
 import UserAvatar from './UserAvatar';
 
+// ponytail: bewusst in TaskCard/BacklogView/ListView dupliziert — der parallele
+// Datei-Zuschnitt erlaubt keine neue Shared-Datei; bei Gelegenheit extrahieren.
+function AssigneeStack({ ids }: { ids: string[] }) {
+  const { getUser } = useBoardStore();
+  // fehlende IDs (z. B. gelöschte Profile) überspringen
+  const users = ids.map(id => getUser(id)).filter((u): u is User => !!u);
+  if (users.length === 0) return null;
+  return (
+    <div className="flex -space-x-2">
+      {users.slice(0, 3).map(user => (
+        <div key={user.id} className="rounded-full ring-2 ring-white">
+          <UserAvatar user={user} size="sm" />
+        </div>
+      ))}
+      {users.length > 3 && (
+        <div className="w-6 h-6 rounded-full bg-gray-200 text-gray-600 text-[10px] font-medium flex items-center justify-center ring-2 ring-white">
+          +{users.length - 3}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function BacklogView() {
-  const { getBacklogTasks, moveTaskToBoard, currentBoard, getUser } = useBoardStore();
+  const { getBacklogTasks, moveTaskToBoard, currentBoard } = useBoardStore();
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showAddTask, setShowAddTask] = useState(false);
 
@@ -54,12 +78,15 @@ export default function BacklogView() {
       <div className="flex-1 overflow-y-auto">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {backlogTasks.map(task => {
-            const assignedUser = task.assigneeId ? getUser(task.assigneeId) : undefined;
-            
+            const descPreview = htmlToText(task.description);
+            const postPreview = htmlToText(task.postText);
+
             return (
             <div
               key={task.id}
-              className="bg-white rounded-lg shadow-sm border-2 border-gray-200 hover:border-blue-300 transition-all p-4 cursor-pointer"
+              className="bg-white rounded-lg shadow-sm border-2 border-gray-200 border-l-4 hover:border-blue-300 transition-all p-4 cursor-pointer"
+              // ohne task.color bleibt der linke Rand im border-gray-200 der Karte
+              style={task.color ? { borderLeftColor: task.color } : undefined}
               onClick={() => setSelectedTask(task)}
             >
               <div className="flex items-start justify-between mb-3">
@@ -78,15 +105,15 @@ export default function BacklogView() {
                 </button>
               </div>
 
-              {task.description && (
+              {descPreview && (
                 <p className="text-sm text-gray-600 mb-3 line-clamp-2">
-                  {task.description}
+                  {descPreview}
                 </p>
               )}
 
-              {task.postText && (
+              {postPreview && (
                 <div className="mb-3 p-2 bg-gray-50 rounded text-sm text-gray-700 line-clamp-3 border-l-2 border-blue-400">
-                  {task.postText}
+                  {postPreview}
                 </div>
               )}
 
@@ -134,9 +161,7 @@ export default function BacklogView() {
                   )}
                 </div>
 
-                {assignedUser && (
-                  <UserAvatar user={assignedUser} size="sm" />
-                )}
+                <AssigneeStack ids={task.assigneeIds} />
               </div>
             </div>
           );
@@ -161,8 +186,7 @@ export default function BacklogView() {
 
       {showAddTask && currentBoard && (
         <AddTaskModal
-          columnId={currentBoard.columns[0]?.id || ''}
-          isBacklog={true}
+          isBacklog
           onClose={() => setShowAddTask(false)}
         />
       )}

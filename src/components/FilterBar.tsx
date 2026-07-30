@@ -1,11 +1,29 @@
 import { useState } from 'react';
 import { Search, Filter, X } from 'lucide-react';
+import { format } from 'date-fns';
 import { useBoardStore } from '../store/useBoardStore';
+import { SocialPlatform } from '../types';
+import SocialPlatformBadge from './SocialPlatformBadge';
+
+const allPlatforms: SocialPlatform[] = [
+  'instagram',
+  'tiktok',
+  'linkedin',
+  'facebook',
+  'twitter',
+  'youtube',
+];
 
 export default function FilterBar() {
-  const { filter, setFilter, currentBoard } = useBoardStore();
+  const { filter, setFilter, currentBoard, users } = useBoardStore();
   const [showFilters, setShowFilters] = useState(false);
   const [searchQuery, setSearchQuery] = useState(filter.searchQuery || '');
+  const [dateFrom, setDateFrom] = useState(
+    filter.dateRange ? format(filter.dateRange.start, 'yyyy-MM-dd') : ''
+  );
+  const [dateTo, setDateTo] = useState(
+    filter.dateRange ? format(filter.dateRange.end, 'yyyy-MM-dd') : ''
+  );
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
@@ -17,22 +35,63 @@ export default function FilterBar() {
     const newPriorities = priorities.includes(priority)
       ? priorities.filter(p => p !== priority)
       : [...priorities, priority];
-    
-    setFilter({ 
-      ...filter, 
-      priorities: newPriorities.length > 0 ? newPriorities : undefined 
+
+    setFilter({
+      ...filter,
+      priorities: newPriorities.length > 0 ? newPriorities : undefined
+    });
+  };
+
+  const handlePlatformToggle = (platform: SocialPlatform) => {
+    const platforms = filter.platforms || [];
+    const newPlatforms = platforms.includes(platform)
+      ? platforms.filter(p => p !== platform)
+      : [...platforms, platform];
+
+    setFilter({
+      ...filter,
+      platforms: newPlatforms.length > 0 ? newPlatforms : undefined,
+    });
+  };
+
+  const handleAssigneeToggle = (userId: string) => {
+    const assigneeIds = filter.assigneeIds || [];
+    const newAssigneeIds = assigneeIds.includes(userId)
+      ? assigneeIds.filter(id => id !== userId)
+      : [...assigneeIds, userId];
+
+    setFilter({
+      ...filter,
+      assigneeIds: newAssigneeIds.length > 0 ? newAssigneeIds : undefined,
+    });
+  };
+
+  const handleDateChange = (from: string, to: string) => {
+    setDateFrom(from);
+    setDateTo(to);
+    setFilter({
+      ...filter,
+      dateRange:
+        from && to
+          ? { start: new Date(from), end: new Date(to + 'T23:59:59') }
+          : undefined,
     });
   };
 
   const clearFilters = () => {
     setSearchQuery('');
+    setDateFrom('');
+    setDateTo('');
     setFilter({});
   };
 
-  const hasActiveFilters = 
-    filter.searchQuery || 
+  const hasActiveFilters =
+    filter.searchQuery ||
     (filter.priorities && filter.priorities.length > 0) ||
-    (filter.tags && filter.tags.length > 0);
+    (filter.tags && filter.tags.length > 0) ||
+    (filter.platforms && filter.platforms.length > 0) ||
+    (filter.assigneeIds && filter.assigneeIds.length > 0) ||
+    filter.dateRange;
 
   const allTags = Array.from(
     new Set(currentBoard?.tasks.flatMap(task => task.tags) || [])
@@ -43,10 +102,10 @@ export default function FilterBar() {
     const newTags = tags.includes(tag)
       ? tags.filter(t => t !== tag)
       : [...tags, tag];
-    
-    setFilter({ 
-      ...filter, 
-      tags: newTags.length > 0 ? newTags : undefined 
+
+    setFilter({
+      ...filter,
+      tags: newTags.length > 0 ? newTags : undefined
     });
   };
 
@@ -117,6 +176,81 @@ export default function FilterBar() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Plattformen
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {allPlatforms.map(platform => (
+                <button
+                  key={platform}
+                  type="button"
+                  onClick={() => handlePlatformToggle(platform)}
+                  className={`transition-opacity ${
+                    filter.platforms?.includes(platform)
+                      ? 'opacity-100'
+                      : 'opacity-40 hover:opacity-70'
+                  }`}
+                >
+                  <SocialPlatformBadge platform={platform} size="md" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {users.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Mitarbeiter
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {users.map(user => {
+                  const isActive = filter.assigneeIds?.includes(user.id);
+                  return (
+                    <button
+                      key={user.id}
+                      onClick={() => handleAssigneeToggle(user.id)}
+                      className={`flex items-center gap-2 px-3 py-1 text-sm rounded-lg border transition-colors ${
+                        isActive
+                          ? 'border-blue-500 bg-blue-50 text-blue-700'
+                          : 'border-gray-300 hover:bg-gray-100'
+                      }`}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                        style={{ backgroundColor: user.color }}
+                      />
+                      {user.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Zeitraum (Veröffentlichung)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => handleDateChange(e.target.value, dateTo)}
+                className="px-3 py-1 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="Von"
+              />
+              <span className="text-sm text-gray-500">bis</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => handleDateChange(dateFrom, e.target.value)}
+                className="px-3 py-1 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="Bis"
+              />
             </div>
           </div>
 
