@@ -22,7 +22,7 @@ export default function AddColumnButton() {
     return (
       <button
         onClick={() => setIsAdding(true)}
-        className="flex-shrink-0 w-80 h-fit p-4 bg-gray-100 hover:bg-gray-200 border-2 border-dashed border-gray-300 rounded-lg transition-colors flex items-center justify-center gap-2 text-gray-600"
+        className="flex-shrink-0 w-[85vw] snap-center sm:w-80 sm:snap-align-none h-fit p-4 bg-gray-100 hover:bg-gray-200 border-2 border-dashed border-gray-300 rounded-lg transition-colors flex items-center justify-center gap-2 text-gray-600"
       >
         <Plus className="w-5 h-5" />
         Spalte hinzufügen
@@ -31,7 +31,7 @@ export default function AddColumnButton() {
   }
 
   return (
-    <div className="flex-shrink-0 w-80 bg-white rounded-lg border border-gray-300 p-4">
+    <div className="flex-shrink-0 w-[85vw] snap-center sm:w-80 sm:snap-align-none bg-white rounded-lg border border-gray-300 p-4">
       <form onSubmit={handleSubmit} className="space-y-3">
         <input
           type="text"

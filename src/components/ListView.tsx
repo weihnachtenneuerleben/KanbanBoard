@@ -108,10 +108,18 @@ export default function ListView() {
       <ChevronDown className="w-4 h-4" />;
   };
 
-  const SortableTh = ({ field, label }: { field: SortField; label: string }) => (
+  const SortableTh = ({
+    field,
+    label,
+    width,
+  }: {
+    field: SortField;
+    label: string;
+    width: string;
+  }) => (
     <th
       onClick={() => handleSort(field)}
-      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+      className={`${width} px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100`}
     >
       <div className="flex items-center gap-2">
         {label}
@@ -120,19 +128,22 @@ export default function ListView() {
     </th>
   );
 
+  // table-fixed + feste Spaltenbreiten: sonst berechnet jede Gruppen-Tabelle
+  // ihre Breiten selbst — lange Titel quetschen dann die restlichen Spalten
+  // und die Gruppen sehen alle unterschiedlich aus
   const renderTable = (tableTasks: Task[], showAssignees: boolean) => (
-    <table className="w-full">
+    <table className="w-full table-fixed">
       <thead className="bg-gray-50 border-b border-gray-200">
         <tr>
-          <SortableTh field="title" label="Titel" />
-          <SortableTh field="column" label="Spalte" />
-          <SortableTh field="priority" label="Priorität" />
-          <SortableTh field="dueDate" label="Fällig" />
+          <SortableTh field="title" label="Titel" width={showAssignees ? 'w-[32%]' : 'w-[36%]'} />
+          <SortableTh field="column" label="Spalte" width={showAssignees ? 'w-[16%]' : 'w-[18%]'} />
+          <SortableTh field="priority" label="Priorität" width={showAssignees ? 'w-[12%]' : 'w-[13%]'} />
+          <SortableTh field="dueDate" label="Fällig" width={showAssignees ? 'w-[13%]' : 'w-[14%]'} />
           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
             Tags
           </th>
           {showAssignees && (
-            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th className="w-[10%] px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
               Zugewiesen
             </th>
           )}
@@ -150,15 +161,15 @@ export default function ListView() {
               className="hover:bg-gray-50 cursor-pointer transition-colors"
             >
               <td className="px-6 py-4">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   {task.color && (
                     <span
                       className="w-2.5 h-2.5 rounded-full flex-shrink-0"
                       style={{ backgroundColor: task.color }}
                     />
                   )}
-                  <div>
-                    <div className="font-medium text-gray-900">{task.title}</div>
+                  <div className="min-w-0">
+                    <div className="font-medium text-gray-900 truncate">{task.title}</div>
                     {descPreview && (
                       <div className="text-sm text-gray-500 line-clamp-1">
                         {descPreview}
@@ -220,6 +231,66 @@ export default function ListView() {
     </table>
   );
 
+  // Mobile: Karten statt Tabelle (gleiche Sortierung, gleicher Klick → Modal)
+  const renderCards = (cardTasks: Task[]) =>
+    sortTasks(cardTasks).map(task => {
+      const column = currentBoard?.columns.find(c => c.id === task.columnId);
+      return (
+        <div
+          key={task.id}
+          onClick={() => setSelectedTask(task)}
+          className="bg-white border border-gray-200 rounded-lg p-3 cursor-pointer"
+        >
+          <div className="flex items-center gap-2">
+            {task.color && (
+              <span
+                className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                style={{ backgroundColor: task.color }}
+              />
+            )}
+            <span className="font-medium text-gray-900 truncate flex-1">{task.title}</span>
+            <span className={`px-2 py-1 text-xs rounded-full flex-shrink-0 ${priorityColors[task.priority]}`}>
+              {priorityLabels[task.priority]}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-gray-500">
+            {column && (
+              <span className="flex items-center gap-1">
+                {column.color && (
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: column.color }}
+                  />
+                )}
+                {column.title}
+              </span>
+            )}
+            {task.dueDate && (
+              <span className="flex items-center gap-1">
+                <Calendar className="w-3 h-3" />
+                {format(task.dueDate, 'dd.MM.yyyy', { locale: de })}
+              </span>
+            )}
+            {task.tags.slice(0, 2).map(tag => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-gray-100 text-gray-700 rounded"
+              >
+                <Tag className="w-3 h-3" />
+                {tag}
+              </span>
+            ))}
+            {task.tags.length > 2 && <span>+{task.tags.length - 2}</span>}
+          </div>
+          {task.assigneeIds.length > 0 && (
+            <div className="mt-2">
+              <AssigneeStack ids={task.assigneeIds} />
+            </div>
+          )}
+        </div>
+      );
+    });
+
   // Arbeitslast-Gruppierung: ein Task mit mehreren Assignees erscheint
   // absichtlich in JEDER Gruppe — er belastet jede zugewiesene Person.
   const groups = users
@@ -234,8 +305,8 @@ export default function ListView() {
   const maxCount = Math.max(1, ...groups.map(g => g.tasks.length));
 
   return (
-    <div className="flex flex-col h-full p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="flex flex-col h-full p-3 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Alle Tasks</h2>
           <p className="text-gray-600 mt-1">
@@ -258,6 +329,30 @@ export default function ListView() {
         </button>
       </div>
 
+      {/* Mobile-Sortierung — nutzt denselben State wie die Tabellen-Header */}
+      <div className="md:hidden flex items-center gap-2 mb-3">
+        <select
+          value={sortField}
+          onChange={e => handleSort(e.target.value as SortField)}
+          className="flex-1 px-3 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-700"
+          aria-label="Sortieren nach"
+        >
+          <option value="dueDate">Fällig</option>
+          <option value="title">Titel</option>
+          <option value="priority">Priorität</option>
+          <option value="column">Spalte</option>
+        </select>
+        <button
+          onClick={() => setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')}
+          className="p-2 bg-white border border-gray-300 rounded-lg text-gray-600 flex-shrink-0"
+          title="Sortierrichtung umkehren"
+        >
+          {sortDirection === 'asc' ?
+            <ChevronUp className="w-5 h-5" /> :
+            <ChevronDown className="w-5 h-5" />}
+        </button>
+      </div>
+
       {listGroupByAssignee ? (
         <div className="flex-1 overflow-y-auto space-y-6">
           {groups.map(({ user, tasks: groupTasks }) => (
@@ -265,28 +360,30 @@ export default function ListView() {
               key={user.id}
               className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden"
             >
-              <div className="flex items-center gap-3 px-6 py-3 bg-gray-50 border-b border-gray-200">
+              <div className="flex items-center gap-3 px-3 sm:px-6 py-3 bg-gray-50 border-b border-gray-200">
                 <UserAvatar user={user} size="sm" />
-                <span className="font-medium text-gray-900">{user.name}</span>
-                <span className="text-sm text-gray-500">{groupTasks.length} Tasks</span>
-                <div className="w-40 h-2 bg-gray-200 rounded-full overflow-hidden ml-auto">
+                <span className="font-medium text-gray-900 truncate">{user.name}</span>
+                <span className="text-sm text-gray-500 flex-shrink-0">{groupTasks.length} Tasks</span>
+                <div className="w-24 sm:w-40 h-2 bg-gray-200 rounded-full overflow-hidden ml-auto flex-shrink-0">
                   <div
                     className="h-full bg-blue-500"
                     style={{ width: `${(groupTasks.length / maxCount) * 100}%` }}
                   />
                 </div>
               </div>
-              <div className="overflow-x-auto">{renderTable(groupTasks, false)}</div>
+              <div className="md:hidden p-2 space-y-2">{renderCards(groupTasks)}</div>
+              <div className="hidden md:block overflow-x-auto">{renderTable(groupTasks, false)}</div>
             </div>
           ))}
 
           {unassigned.length > 0 && (
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-              <div className="flex items-center gap-3 px-6 py-3 bg-gray-50 border-b border-gray-200">
+              <div className="flex items-center gap-3 px-3 sm:px-6 py-3 bg-gray-50 border-b border-gray-200">
                 <span className="font-medium text-gray-900">Nicht zugewiesen</span>
                 <span className="text-sm text-gray-500">{unassigned.length} Tasks</span>
               </div>
-              <div className="overflow-x-auto">{renderTable(unassigned, false)}</div>
+              <div className="md:hidden p-2 space-y-2">{renderCards(unassigned)}</div>
+              <div className="hidden md:block overflow-x-auto">{renderTable(unassigned, false)}</div>
             </div>
           )}
 
@@ -297,9 +394,9 @@ export default function ListView() {
           )}
         </div>
       ) : (
-        <div className="flex-1 bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-          <div className="overflow-x-auto">
-            {renderTable(allTasks, true)}
+        <>
+          <div className="md:hidden flex-1 overflow-y-auto space-y-2">
+            {renderCards(allTasks)}
 
             {allTasks.length === 0 && (
               <div className="flex items-center justify-center h-64 text-gray-400">
@@ -307,7 +404,18 @@ export default function ListView() {
               </div>
             )}
           </div>
-        </div>
+          <div className="hidden md:block flex-1 bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+            <div className="overflow-x-auto">
+              {renderTable(allTasks, true)}
+
+              {allTasks.length === 0 && (
+                <div className="flex items-center justify-center h-64 text-gray-400">
+                  Keine Tasks gefunden
+                </div>
+              )}
+            </div>
+          </div>
+        </>
       )}
 
       {selectedTask && (

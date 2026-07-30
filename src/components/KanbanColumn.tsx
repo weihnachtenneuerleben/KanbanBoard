@@ -58,10 +58,10 @@ export default function KanbanColumn({ column, onEditTask }: KanbanColumnProps) 
       <div
         ref={setSortableRef}
         style={{ transform: CSS.Transform.toString(transform), transition }}
-        className="flex flex-col w-80 flex-shrink-0 bg-gray-50 rounded-lg"
+        className="flex flex-col w-[85vw] snap-center sm:w-80 sm:snap-align-none flex-shrink-0 bg-gray-50 rounded-lg"
       >
         <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <div className="flex items-center gap-2 cursor-grab" {...attributes} {...listeners}>
+          <div className="flex items-center gap-2 cursor-grab touch-manipulation" {...attributes} {...listeners}>
             {column.color && (
               <div
                 className="w-3 h-3 rounded-full"
@@ -75,7 +75,7 @@ export default function KanbanColumn({ column, onEditTask }: KanbanColumnProps) 
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setShowMenu(!showMenu)}
-              className="p-1 hover:bg-gray-200 rounded transition-colors"
+              className="p-2 hover:bg-gray-200 rounded transition-colors"
             >
               <MoreVertical className="w-4 h-4 text-gray-600" />
             </button>
@@ -87,7 +87,7 @@ export default function KanbanColumn({ column, onEditTask }: KanbanColumnProps) 
                     setShowEditColumn(true);
                     setShowMenu(false);
                   }}
-                  className="w-full flex items-center gap-2 px-4 py-2 hover:bg-gray-50 text-left"
+                  className="w-full flex items-center gap-2 px-4 py-2.5 hover:bg-gray-50 text-left"
                 >
                   <Pencil className="w-4 h-4" />
                   Spalte bearbeiten
@@ -97,7 +97,7 @@ export default function KanbanColumn({ column, onEditTask }: KanbanColumnProps) 
                     handleDeleteColumn();
                     setShowMenu(false);
                   }}
-                  className="w-full flex items-center gap-2 px-4 py-2 hover:bg-gray-50 text-left text-red-600"
+                  className="w-full flex items-center gap-2 px-4 py-2.5 hover:bg-gray-50 text-left text-red-600"
                 >
                   <Trash2 className="w-4 h-4" />
                   Spalte löschen

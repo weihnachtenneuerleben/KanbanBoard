@@ -89,7 +89,7 @@ export default function TaskCard({ task, isDragging = false, onEdit }: TaskCardP
           if (onEdit) onEdit(task);
           else setShowEditModal(true);
         }}
-        className={`bg-white p-4 rounded-lg shadow-sm border border-gray-200 border-l-4 cursor-pointer hover:shadow-md transition-shadow ${
+        className={`bg-white p-3 sm:p-4 rounded-lg shadow-sm border border-gray-200 border-l-4 cursor-pointer hover:shadow-md transition-shadow touch-manipulation ${
           isDragging ? 'shadow-xl' : ''
         }`}
       >

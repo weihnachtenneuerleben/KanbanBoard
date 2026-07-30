@@ -83,15 +83,15 @@ export default function Header() {
   ];
 
   return (
-    <header className="bg-white border-b border-gray-200 px-6 py-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+    <header className="bg-white border-b border-gray-200 px-3 sm:px-6 py-3 sm:py-4">
+      <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-4 gap-y-3">
+        <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
           {boards.length > 1 && (
-            <div className="relative">
+            <div className="relative min-w-0 shrink">
               <select
                 value={currentBoard?.id || ''}
                 onChange={e => void selectBoard(e.target.value)}
-                className="appearance-none pl-3 pr-8 py-2 border border-gray-300 rounded-lg text-sm font-medium bg-white hover:bg-gray-50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full truncate appearance-none pl-3 pr-8 py-2 border border-gray-300 rounded-lg text-sm font-medium bg-white hover:bg-gray-50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500"
                 title="Board wechseln"
               >
                 {boards.map(board => (
@@ -117,12 +117,12 @@ export default function Header() {
                   setIsEditingTitle(false);
                 }
               }}
-              className="text-2xl font-bold text-gray-800 border-b-2 border-blue-500 outline-none bg-transparent"
+              className="flex-1 min-w-0 text-lg sm:text-2xl font-bold text-gray-800 border-b-2 border-blue-500 outline-none bg-transparent"
               autoFocus
             />
           ) : (
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-gray-800">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-lg sm:text-2xl font-bold text-gray-800 truncate">
                 {currentBoard?.title || 'Kanban Board'}
               </h1>
               {isAdmin && currentBoard && (
@@ -131,7 +131,7 @@ export default function Header() {
                     setTitle(currentBoard.title);
                     setIsEditingTitle(true);
                   }}
-                  className="p-1 hover:bg-gray-100 rounded transition-colors"
+                  className="p-2 shrink-0 hover:bg-gray-100 rounded transition-colors"
                 >
                   <Pencil className="w-4 h-4 text-gray-500" />
                 </button>
@@ -140,29 +140,34 @@ export default function Header() {
           )}
         </div>
 
-        <div className="flex items-center gap-4">
+        {/* ponytail: display:contents statt DOM-Umbau — Kinder nehmen am äußeren flex-wrap teil, Desktop bleibt identisch */}
+        <div className="contents">
           <button
             onClick={() => setShowUserManagement(true)}
-            className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+            className="flex items-center gap-2 px-3 sm:px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
             title="Team-Mitglieder"
           >
             <Users className="w-4 h-4" />
-            <span className="text-sm font-medium">Team ({users.length})</span>
+            <span className="text-sm font-medium">
+              <span className="hidden sm:inline">Team (</span>
+              {users.length}
+              <span className="hidden sm:inline">)</span>
+            </span>
           </button>
 
-          <div className="flex bg-gray-100 rounded-lg p-1">
+          <div className="order-last w-full sm:order-none sm:w-auto flex bg-gray-100 rounded-lg p-1">
             {views.map(({ type, icon: Icon, label }) => (
               <button
                 key={type}
                 onClick={() => setView(type)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors ${
+                className={`flex flex-1 sm:flex-initial items-center justify-center gap-2 px-4 py-2 rounded-md transition-colors ${
                   currentView === type
                     ? 'bg-white shadow-sm text-blue-600'
                     : 'text-gray-600 hover:text-gray-900'
                 }`}
               >
                 <Icon className="w-4 h-4" />
-                <span className="text-sm font-medium">{label}</span>
+                <span className="text-sm font-medium hidden sm:inline">{label}</span>
               </button>
             ))}
           </div>
@@ -227,7 +232,7 @@ export default function Header() {
 
       {showPasswordModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg w-full max-w-sm p-6">
+          <div className="bg-white rounded-lg w-full max-w-sm p-6 m-4">
             <h2 className="text-lg font-semibold mb-4">Passwort ändern</h2>
             <form onSubmit={handleChangePassword} className="space-y-4">
               <input

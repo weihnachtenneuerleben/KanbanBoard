@@ -58,9 +58,9 @@ export default function CalendarView() {
   const dayTasks = mode === 'day' ? getTasksForDay(currentDate) : [];
 
   return (
-    <div className="flex flex-col h-full p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-bold text-gray-800">
+    <div className="flex flex-col h-full p-3 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+        <h2 className="text-lg sm:text-2xl font-bold text-gray-800">
           {mode === 'month'
             ? format(currentDate, 'MMMM yyyy', { locale: de })
             : format(currentDate, 'EEEE, dd. MMMM yyyy', { locale: de })}
@@ -113,7 +113,7 @@ export default function CalendarView() {
         <div className="mb-4 bg-white rounded-lg shadow-sm border border-gray-200">
           <button
             onClick={() => setShowUndated(!showUndated)}
-            className="flex items-center gap-2 w-full px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+            className="flex items-center gap-2 w-full px-3 sm:px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
           >
             {showUndated ? (
               <ChevronUp className="w-4 h-4" />
@@ -123,7 +123,7 @@ export default function CalendarView() {
             Ohne Termin ({undatedTasks.length})
           </button>
           {showUndated && (
-            <div className="flex flex-wrap gap-2 px-4 pb-3">
+            <div className="flex flex-wrap gap-2 px-3 sm:px-4 pb-3">
               {undatedTasks.map(task => (
                 <button
                   key={task.id}
@@ -169,16 +169,25 @@ export default function CalendarView() {
               return (
                 <div
                   key={index}
-                  className={`border-r border-b border-gray-200 p-2 ${
+                  className={`relative border-r border-b border-gray-200 p-1 sm:p-2 ${
                     !isCurrentMonth ? 'bg-gray-50' : ''
                   } ${isToday ? 'bg-blue-50' : ''}`}
                 >
+                  {/* Mobile: ganze Zelle öffnet die Tagesansicht (Chips sind dort nicht klickbar) */}
                   <button
                     onClick={() => {
                       setCurrentDate(day);
                       setMode('day');
                     }}
-                    className={`text-sm font-medium mb-2 px-1 rounded hover:bg-gray-200 transition-colors ${
+                    className="absolute inset-0 sm:hidden"
+                    aria-label="Tagesansicht öffnen"
+                  />
+                  <button
+                    onClick={() => {
+                      setCurrentDate(day);
+                      setMode('day');
+                    }}
+                    className={`text-xs sm:text-sm font-medium mb-2 px-1 rounded hover:bg-gray-200 transition-colors ${
                       !isCurrentMonth
                         ? 'text-gray-400'
                         : isToday
@@ -190,7 +199,24 @@ export default function CalendarView() {
                     {format(day, 'd')}
                   </button>
 
-                  <div className="space-y-1 overflow-y-auto max-h-24">
+                  <div className="flex flex-wrap items-center gap-0.5 sm:hidden">
+                    {tasksOfDay.slice(0, 4).map(task => (
+                      <span
+                        key={task.id}
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          task.color ? '' : priorityColors[task.priority]
+                        }`}
+                        style={task.color ? { backgroundColor: task.color } : undefined}
+                      />
+                    ))}
+                    {tasksOfDay.length > 4 && (
+                      <span className="text-[10px] text-gray-500">
+                        +{tasksOfDay.length - 4}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="hidden sm:block space-y-1 overflow-y-auto max-h-16 sm:max-h-24">
                     {tasksOfDay.map(task => (
                       <div
                         key={task.id}
@@ -223,7 +249,7 @@ export default function CalendarView() {
             );
             return (
               <div key={hour} className="flex border-t border-gray-200 first:border-t-0 min-h-12">
-                <div className="w-16 shrink-0 p-2 text-xs text-gray-500 text-right">
+                <div className="w-10 sm:w-16 shrink-0 px-1 py-2 sm:p-2 text-xs text-gray-500 text-right">
                   {String(hour).padStart(2, '0')}:00
                 </div>
                 <div className="flex-1 p-1 space-y-1">

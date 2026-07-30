@@ -57,8 +57,8 @@ export default function BacklogView() {
   };
 
   return (
-    <div className="flex flex-col h-full p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="flex flex-col h-full p-3 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Backlog</h2>
           <p className="text-gray-600 mt-1">
@@ -84,7 +84,7 @@ export default function BacklogView() {
             return (
             <div
               key={task.id}
-              className="bg-white rounded-lg shadow-sm border-2 border-gray-200 border-l-4 hover:border-blue-300 transition-all p-4 cursor-pointer"
+              className="bg-white rounded-lg shadow-sm border-2 border-gray-200 border-l-4 hover:border-blue-300 transition-all p-3 sm:p-4 cursor-pointer"
               // ohne task.color bleibt der linke Rand im border-gray-200 der Karte
               style={task.color ? { borderLeftColor: task.color } : undefined}
               onClick={() => setSelectedTask(task)}

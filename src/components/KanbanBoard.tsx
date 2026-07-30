@@ -4,7 +4,8 @@ import {
   DragEndEvent,
   DragOverlay,
   DragStartEvent,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
@@ -28,10 +29,17 @@ export default function KanbanBoard() {
       .filter(t => t.columnId === columnId && t.status === 'active')
       .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
 
+  // Touch: Long-Press (250 ms) zieht, Wischen scrollt/swipet weiter
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: {
         distance: 8,
+      },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 250,
+        tolerance: 8,
       },
     })
   );
@@ -102,7 +110,7 @@ export default function KanbanBoard() {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex gap-4 p-6 overflow-x-auto h-full">
+      <div className="flex gap-3 sm:gap-4 p-3 sm:p-6 overflow-x-auto h-full snap-x snap-mandatory sm:snap-none">
         <SortableContext
           items={sortedColumns.map(col => col.id)}
           strategy={horizontalListSortingStrategy}
