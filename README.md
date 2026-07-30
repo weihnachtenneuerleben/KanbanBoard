@@ -36,7 +36,7 @@ Ein Social Media Management Tool für Teams — React, TypeScript, Tailwind CSS 
 
 1. Dependencies installieren:
    ```bash
-   npm install
+   pnpm install
    ```
 2. `.env.local` im Projekt-Root anlegen:
    ```
@@ -49,7 +49,7 @@ Ein Social Media Management Tool für Teams — React, TypeScript, Tailwind CSS 
    - Dashboard → Authentication → Users → „Invite user" — der **erste** eingeladene Nutzer wird automatisch Admin
 5. Starten:
    ```bash
-   npm run dev
+   pnpm dev
    ```
    Die App öffnet sich unter `http://localhost:5173`.
 
@@ -57,11 +57,11 @@ Ein Social Media Management Tool für Teams — React, TypeScript, Tailwind CSS 
 
 | Script | Zweck |
 |---|---|
-| `npm run dev` | Development-Server (Vite) |
-| `npm run build` | Type-Check + Production-Build nach `dist/` |
-| `npm run preview` | Production-Build lokal testen |
-| `npm run lint` | ESLint (keine Warnungen erlaubt) |
-| `npm run test` | Vitest (Store-Tests) |
+| `pnpm dev` | Development-Server (Vite) |
+| `pnpm build` | Type-Check + Production-Build nach `dist/` |
+| `pnpm preview` | Production-Build lokal testen |
+| `pnpm lint` | ESLint (keine Warnungen erlaubt) |
+| `pnpm test` | Vitest (Store-Tests) |
 
 ## Berechtigungen
 
@@ -126,7 +126,7 @@ public/
 ## Deployment (Netlify)
 
 1. Repo in Netlify verbinden
-2. Build-Command: `npm run build`, Publish-Directory: `dist`
+2. Build-Command: `pnpm build`, Publish-Directory: `dist`
 3. Environment-Variablen setzen: `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY`
 4. `public/_redirects` liegt im Repo — der SPA-Fallback funktioniert damit ohne weitere Konfiguration
 
