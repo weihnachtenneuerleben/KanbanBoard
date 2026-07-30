@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Datei wird durch Supabase-Repo ersetzt */
 import { Board, Column } from '../types';
 
 /**

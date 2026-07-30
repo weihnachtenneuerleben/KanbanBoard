@@ -34,21 +34,23 @@ export default function ListView() {
       case 'title':
         comparison = a.title.localeCompare(b.title);
         break;
-      case 'priority':
+      case 'priority': {
         const priorityOrder = { high: 3, medium: 2, low: 1 };
         comparison = priorityOrder[a.priority] - priorityOrder[b.priority];
         break;
+      }
       case 'dueDate':
         if (!a.dueDate && !b.dueDate) comparison = 0;
         else if (!a.dueDate) comparison = 1;
         else if (!b.dueDate) comparison = -1;
         else comparison = a.dueDate.getTime() - b.dueDate.getTime();
         break;
-      case 'column':
+      case 'column': {
         const aColumn = currentBoard?.columns.find(c => c.id === a.columnId);
         const bColumn = currentBoard?.columns.find(c => c.id === b.columnId);
         comparison = (aColumn?.title || '').localeCompare(bColumn?.title || '');
         break;
+      }
     }
 
     return sortDirection === 'asc' ? comparison : -comparison;
