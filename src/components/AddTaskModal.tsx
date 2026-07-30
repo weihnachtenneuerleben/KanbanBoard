@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useBoardStore } from '../store/useBoardStore';
 import { Priority, SocialPlatform } from '../types';
-import { htmlToText, PRESET_COLORS } from '../utils';
+import { htmlToText, isSafeHttpUrl, parseLocalDate, PRESET_COLORS } from '../utils';
 import SocialPlatformBadge from './SocialPlatformBadge';
 import RichTextEditor from './RichTextEditor';
 
@@ -36,6 +36,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
   const [color, setColor] = useState<string | undefined>(undefined);
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [mediaInput, setMediaInput] = useState('');
+  const [mediaError, setMediaError] = useState<string | null>(null);
 
   const togglePlatform = (platform: SocialPlatform) => {
     setPlatforms(prev =>
@@ -52,6 +53,12 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
   const addMediaUrl = () => {
     const url = mediaInput.trim();
     if (!url) return;
+    // javascript:-URLs in href/src wären Stored XSS — nur http(s) zulassen
+    if (!isSafeHttpUrl(url)) {
+      setMediaError('Nur http(s)-Links sind erlaubt.');
+      return;
+    }
+    setMediaError(null);
     setMediaUrls(prev => [...prev, url]);
     setMediaInput('');
   };
@@ -70,7 +77,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
       priority,
       color,
       publishDate: publishDate ? new Date(publishDate) : undefined,
-      dueDate: dueDate ? new Date(dueDate) : undefined,
+      dueDate: dueDate ? parseLocalDate(dueDate) : undefined,
       tags: tags.split(',').map(tag => tag.trim()).filter(Boolean),
       hashtags: hashtags.split(',').map(tag => tag.trim().replace('#', '')).filter(Boolean),
       platforms,
@@ -316,6 +323,7 @@ export default function AddTaskModal({ columnId, isBacklog = false, onClose }: A
                     Hinzufügen
                   </button>
                 </div>
+                {mediaError && <p className="text-xs text-red-600">{mediaError}</p>}
               </div>
               <p className="text-xs text-gray-500 mt-1">
                 Drive-Dateien müssen für das Team freigegeben sein.

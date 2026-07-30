@@ -26,6 +26,22 @@ export function isAudioUrl(url: string): boolean {
   return /\.(mp3|wav|m4a|ogg|aac|flac)([?#]|$)/i.test(url);
 }
 
+export function isDriveUrl(url: string): boolean {
+  return /drive\.google\.com\/file\/d\//.test(url);
+}
+
+// Medien-Links dürfen nur http(s) sein — javascript:-URLs in href/src wären
+// Stored XSS für alle Teammitglieder.
+export function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
+// 'YYYY-MM-DD' als LOKALE Mitternacht parsen — new Date('YYYY-MM-DD') wäre
+// UTC-Mitternacht und verschiebt das Datum in westlichen Zeitzonen um einen Tag.
+export function parseLocalDate(value: string): Date {
+  return new Date(value + 'T00:00:00');
+}
+
 // Farb-Presets für Task-Farben (Modals)
 export const PRESET_COLORS = [
   '#ef4444',

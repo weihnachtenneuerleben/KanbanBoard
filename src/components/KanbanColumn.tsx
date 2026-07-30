@@ -3,7 +3,7 @@ import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { MoreVertical, Plus, Pencil, Trash2 } from 'lucide-react';
-import { Column } from '../types';
+import { Column, Task } from '../types';
 import { useBoardStore } from '../store/useBoardStore';
 import TaskCard from './TaskCard';
 import AddTaskModal from './AddTaskModal';
@@ -11,9 +11,10 @@ import EditColumnModal from './EditColumnModal';
 
 interface KanbanColumnProps {
   column: Column;
+  onEditTask?: (task: Task) => void;
 }
 
-export default function KanbanColumn({ column }: KanbanColumnProps) {
+export default function KanbanColumn({ column, onEditTask }: KanbanColumnProps) {
   const { getTasksByColumn, deleteColumn } = useBoardStore();
   const [showAddTask, setShowAddTask] = useState(false);
   const [showEditColumn, setShowEditColumn] = useState(false);
@@ -115,7 +116,7 @@ export default function KanbanColumn({ column }: KanbanColumnProps) {
             strategy={verticalListSortingStrategy}
           >
             {tasks.map(task => (
-              <TaskCard key={task.id} task={task} />
+              <TaskCard key={task.id} task={task} onEdit={onEditTask} />
             ))}
           </SortableContext>
           

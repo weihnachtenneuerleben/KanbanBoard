@@ -14,6 +14,8 @@ import { htmlToText } from '../utils';
 interface TaskCardProps {
   task: Task;
   isDragging?: boolean;
+  /** Wenn gesetzt, öffnet der Karten-Klick das Modal beim Parent (überlebt Realtime-Moves). */
+  onEdit?: (task: Task) => void;
 }
 
 // ponytail: bewusst in TaskCard/BacklogView/ListView dupliziert — der parallele
@@ -39,7 +41,8 @@ function AssigneeStack({ ids }: { ids: string[] }) {
   );
 }
 
-export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
+export default function TaskCard({ task, isDragging = false, onEdit }: TaskCardProps) {
+  // Fallback nur ohne onEdit (z. B. DragOverlay) — sonst lebt das Modal beim Parent
   const [showEditModal, setShowEditModal] = useState(false);
 
   const {
@@ -81,7 +84,11 @@ export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
         style={style}
         {...attributes}
         {...listeners}
-        onClick={() => !isDragging && setShowEditModal(true)}
+        onClick={() => {
+          if (isDragging) return;
+          if (onEdit) onEdit(task);
+          else setShowEditModal(true);
+        }}
         className={`bg-white p-4 rounded-lg shadow-sm border border-gray-200 border-l-4 cursor-pointer hover:shadow-md transition-shadow ${
           isDragging ? 'shadow-xl' : ''
         }`}
@@ -156,7 +163,7 @@ export default function TaskCard({ task, isDragging = false }: TaskCardProps) {
         </div>
       </div>
 
-      {showEditModal && (
+      {!onEdit && showEditModal && (
         <EditTaskModal
           task={task}
           onClose={() => setShowEditModal(false)}

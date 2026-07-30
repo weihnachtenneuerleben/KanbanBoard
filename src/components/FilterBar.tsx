@@ -1,9 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search, Filter, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useBoardStore } from '../store/useBoardStore';
 import { SocialPlatform } from '../types';
 import SocialPlatformBadge from './SocialPlatformBadge';
+import { parseLocalDate } from '../utils';
+
+// Sentinel-Grenzen (offener Bereich, s. handleDateChange) im Input leer darstellen
+const toInputValue = (d: Date | undefined) =>
+  d && d.getFullYear() >= 1971 && d.getFullYear() <= 9000
+    ? format(d, 'yyyy-MM-dd')
+    : '';
 
 const allPlatforms: SocialPlatform[] = [
   'instagram',
@@ -18,12 +25,19 @@ export default function FilterBar() {
   const { filter, setFilter, currentBoard, users } = useBoardStore();
   const [showFilters, setShowFilters] = useState(false);
   const [searchQuery, setSearchQuery] = useState(filter.searchQuery || '');
-  const [dateFrom, setDateFrom] = useState(
-    filter.dateRange ? format(filter.dateRange.start, 'yyyy-MM-dd') : ''
-  );
-  const [dateTo, setDateTo] = useState(
-    filter.dateRange ? format(filter.dateRange.end, 'yyyy-MM-dd') : ''
-  );
+  const [dateFrom, setDateFrom] = useState(toInputValue(filter.dateRange?.start));
+  const [dateTo, setDateTo] = useState(toInputValue(filter.dateRange?.end));
+
+  // Lokale Felder aus dem Store spiegeln — sonst desyncen sie z. B. nach
+  // "Ansicht auf Standard zurücksetzen" (resetViewSettings → filter={}).
+  useEffect(() => {
+    setSearchQuery(filter.searchQuery ?? '');
+  }, [filter.searchQuery]);
+
+  useEffect(() => {
+    setDateFrom(toInputValue(filter.dateRange?.start));
+    setDateTo(toInputValue(filter.dateRange?.end));
+  }, [filter.dateRange]);
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
@@ -71,9 +85,14 @@ export default function FilterBar() {
     setDateTo(to);
     setFilter({
       ...filter,
+      // Einseitige Grenzen als offener Bereich (Sentinels); Start lokal parsen,
+      // sonst UTC-Versatz und Posts zwischen 0 und 2 Uhr fallen raus.
       dateRange:
-        from && to
-          ? { start: new Date(from), end: new Date(to + 'T23:59:59') }
+        from || to
+          ? {
+              start: from ? parseLocalDate(from) : new Date(0),
+              end: to ? new Date(to + 'T23:59:59') : new Date('9999-12-31T23:59:59'),
+            }
           : undefined,
     });
   };

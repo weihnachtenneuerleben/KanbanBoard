@@ -262,6 +262,62 @@ describe('addTask', () => {
     expect(added.position).toBe(0);
     expect(added.columnId).toBeUndefined();
   });
+
+  it('nach Löschung: position = max+1, keine Duplikat-Position', () => {
+    useBoardStore.setState({
+      currentBoard: makeBoard(
+        [makeColumn('c1', 0)],
+        [
+          makeTask({ id: 'a0', columnId: 'c1', position: 0 }),
+          makeTask({ id: 'a1', columnId: 'c1', position: 1 }),
+          makeTask({ id: 'a2', columnId: 'c1', position: 2 }),
+        ]
+      ),
+    });
+
+    useBoardStore.getState().deleteTask('a1');
+    useBoardStore.getState().addTask(makeTaskInput({ columnId: 'c1' }));
+
+    const added = useBoardStore.getState().currentBoard!.tasks.find(t => t.title === 'Neu')!;
+    expect(added.position).toBe(3); // max(0,2)+1 — nicht Anzahl (wäre Duplikat von a2)
+    const positions = tasksIn('c1').map(t => t.position);
+    expect(new Set(positions).size).toBe(positions.length);
+  });
+});
+
+describe('addColumn', () => {
+  it('nach Löschung: position = max+1, keine Duplikat-Position', () => {
+    useBoardStore.setState({
+      currentBoard: makeBoard([makeColumn('c0', 0), makeColumn('c1', 1), makeColumn('c2', 2)], []),
+    });
+
+    useBoardStore.getState().deleteColumn('c1');
+    useBoardStore.getState().addColumn('Neu');
+
+    const columns = useBoardStore.getState().currentBoard!.columns;
+    const added = columns.find(c => c.title === 'Neu')!;
+    expect(added.position).toBe(3); // max(0,2)+1 — nicht Anzahl (wäre Duplikat von c2)
+    const positions = columns.map(c => c.position);
+    expect(new Set(positions).size).toBe(positions.length);
+    expect(repo.createColumn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('getTasksByColumn', () => {
+  it('gleiche position: stabil nach id sortiert', () => {
+    useBoardStore.setState({
+      currentBoard: makeBoard(
+        [makeColumn('c1', 0)],
+        [
+          // z9 zuerst im Array — ohne id-Tiebreaker bliebe die Array-Reihenfolge
+          makeTask({ id: 'z9', columnId: 'c1', position: 0 }),
+          makeTask({ id: 'a1', columnId: 'c1', position: 0 }),
+        ]
+      ),
+    });
+
+    expect(useBoardStore.getState().getTasksByColumn('c1').map(t => t.id)).toEqual(['a1', 'z9']);
+  });
 });
 
 describe('getFilteredTasks', () => {

@@ -13,7 +13,7 @@ import {
   ViewType,
 } from '../types';
 import * as repo from '../services/repo';
-import { supabase } from '../services/supabase';
+import { supabase, urlAuthType } from '../services/supabase';
 import { htmlToText } from '../utils';
 
 // Default-Ansicht: fest im Code (Entscheidung 2026-07-30).
@@ -42,6 +42,9 @@ interface BoardState {
   listGroupByAssignee: boolean;
   isLoading: boolean;
   error: string | null;
+  // zählt bei jedem Realtime-Refresh hoch — Komponenten mit eigenem Fetch
+  // (z. B. Kommentar-Thread im Modal) laden darüber nach
+  realtimeTick: number;
 
   // Auth actions
   init: () => Promise<void>;
@@ -90,6 +93,8 @@ interface BoardState {
 
 let initialized = false;
 let unsubscribeRealtime: (() => void) | null = null;
+// invalidiert laufende Board-Fetches, wenn der Nutzer inzwischen gewechselt hat
+let boardRequestSeq = 0;
 let realtimeTimer: ReturnType<typeof setTimeout> | null = null;
 let settingsTimer: ReturnType<typeof setTimeout> | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | null = null;
@@ -111,7 +116,13 @@ function reviveSettings(settings: UserSettings | null | undefined): Required<Use
   };
 }
 
-const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
+// ID als Tiebreaker: falls durch parallele Edits Positions-Duplikate entstehen,
+// bleibt die Reihenfolge auf allen Clients trotzdem identisch und stabil
+const byPosition = (a: { position: number; id: string }, b: { position: number; id: string }) =>
+  a.position - b.position || a.id.localeCompare(b.id);
+
+const nextPosition = (items: { position: number }[]) =>
+  items.reduce((max, item) => Math.max(max, item.position), -1) + 1;
 
 export const useBoardStore = create<BoardState>((set, get) => {
   // Fehlerbehandlung für alle Schreib-Operationen: optimistisches Update ist
@@ -142,21 +153,27 @@ export const useBoardStore = create<BoardState>((set, get) => {
   const loadInitialData = async () => {
     const { session } = get();
     if (!session) return;
-    set({ isLoading: true });
+    set({ isLoading: true, error: null });
+
+    // Realtime VOR den Fetches abonnieren — schlägt der Initial-Load fehl,
+    // heilt ihn sonst kein späteres Event
+    unsubscribeRealtime?.();
+    unsubscribeRealtime = repo.subscribeToChanges(() => {
+      if (realtimeTimer) clearTimeout(realtimeTimer);
+      realtimeTimer = setTimeout(() => void get().refresh(), 300);
+    });
+
     try {
       const [users, boards] = await Promise.all([repo.fetchProfiles(), repo.fetchBoards()]);
+      if (get().session?.user.id !== session.user.id) return; // inzwischen abgemeldet
+
       const currentUser = users.find(u => u.id === session.user.id) ?? null;
       const settings = reviveSettings(currentUser?.settings);
 
       const lastBoardId = localStorage.getItem(LAST_BOARD_KEY);
       const boardId = boards.find(b => b.id === lastBoardId)?.id ?? boards[0]?.id;
       const currentBoard = boardId ? await repo.fetchBoard(boardId) : null;
-
-      unsubscribeRealtime?.();
-      unsubscribeRealtime = repo.subscribeToChanges(() => {
-        if (realtimeTimer) clearTimeout(realtimeTimer);
-        realtimeTimer = setTimeout(() => void get().refresh(), 300);
-      });
+      if (get().session?.user.id !== session.user.id) return;
 
       set({
         users,
@@ -171,6 +188,10 @@ export const useBoardStore = create<BoardState>((set, get) => {
     } catch (err) {
       console.error(err);
       set({ isLoading: false, error: err instanceof Error ? err.message : 'Laden fehlgeschlagen' });
+      // transiente Fehler (Netz weg beim App-Start) automatisch heilen
+      setTimeout(() => {
+        if (get().session && !get().currentBoard) void loadInitialData();
+      }, 5000);
     }
   };
 
@@ -187,10 +208,18 @@ export const useBoardStore = create<BoardState>((set, get) => {
     listGroupByAssignee: false,
     isLoading: false,
     error: null,
+    realtimeTick: 0,
 
     init: async () => {
       if (initialized) return; // React-StrictMode ruft Effekte doppelt auf
       initialized = true;
+
+      // Invite-Links verifizieren als type=invite und feuern nur SIGNED_IN —
+      // der Nutzer hat dann noch kein Passwort, also denselben Screen zeigen
+      // wie beim Passwort-Reset.
+      if (urlAuthType === 'invite' || urlAuthType === 'recovery') {
+        set({ passwordRecovery: true });
+      }
 
       supabase.auth.onAuthStateChange((event, session) => {
         const hadSession = !!get().session;
@@ -239,34 +268,54 @@ export const useBoardStore = create<BoardState>((set, get) => {
     },
 
     selectBoard: async boardId => {
+      const seq = ++boardRequestSeq; // macht laufende refresh()-Board-Writes ungültig
       localStorage.setItem(LAST_BOARD_KEY, boardId);
       set({ isLoading: true });
       try {
         const board = await repo.fetchBoard(boardId);
+        if (seq !== boardRequestSeq) return; // Nutzer hat erneut gewechselt
         set({ currentBoard: board, isLoading: false });
       } catch (err) {
         console.error(err);
-        set({ isLoading: false, error: 'Board konnte nicht geladen werden' });
+        if (seq === boardRequestSeq) {
+          set({ isLoading: false, error: 'Board konnte nicht geladen werden' });
+        }
       }
     },
 
-    // Stiller Refetch (Realtime / nach Fehlern) — kein Loading-Spinner
+    // Stiller Refetch (Realtime / nach Fehlern) — kein Loading-Spinner.
+    // Nach den awaits wird geprüft, ob Session und gewähltes Board noch dieselben
+    // sind: sonst würde ein alter Snapshot einen Logout oder Board-Wechsel
+    // rückgängig machen bzw. fremde Daten nach dem Abmelden zurückschreiben.
     refresh: async () => {
       const { session, currentBoard } = get();
       if (!session) return;
+      const boardId = currentBoard?.id ?? null;
+      const seq = boardRequestSeq;
       try {
         const [users, boards, board] = await Promise.all([
           repo.fetchProfiles(),
           repo.fetchBoards(),
-          currentBoard ? repo.fetchBoard(currentBoard.id) : Promise.resolve(null),
+          boardId ? repo.fetchBoard(boardId) : Promise.resolve(null),
         ]);
+        if (get().session?.user.id !== session.user.id) return;
+
         const currentUser = users.find(u => u.id === session.user.id) ?? null;
-        set({
-          users,
-          boards,
-          currentUser,
-          currentBoard: board ?? (boards[0] ? await repo.fetchBoard(boards[0].id) : null),
-        });
+        set({ users, boards, currentUser, realtimeTick: get().realtimeTick + 1 });
+
+        // Board nur übernehmen, wenn der Nutzer nicht inzwischen gewechselt hat
+        if (seq !== boardRequestSeq || get().currentBoard?.id !== boardId) return;
+        if (board) {
+          set({ currentBoard: board });
+        } else if (boards[0]) {
+          // aktuelles Board gelöscht / Zugriff entzogen → aufs erste ausweichen
+          const fallback = await repo.fetchBoard(boards[0].id);
+          if (seq === boardRequestSeq && get().session?.user.id === session.user.id) {
+            set({ currentBoard: fallback });
+          }
+        } else {
+          set({ currentBoard: null });
+        }
       } catch (err) {
         console.error('Refresh fehlgeschlagen:', err);
       }
@@ -291,7 +340,8 @@ export const useBoardStore = create<BoardState>((set, get) => {
         boardId: currentBoard.id,
         title,
         color,
-        position: currentBoard.columns.length,
+        // max+1 statt Anzahl: nach Löschungen wäre die Anzahl eine schon vergebene Position
+        position: nextPosition(currentBoard.columns),
         createdAt: now,
         updatedAt: now,
       };
@@ -342,11 +392,14 @@ export const useBoardStore = create<BoardState>((set, get) => {
       const { currentBoard } = get();
       if (!currentBoard) return;
       const now = new Date();
+      // max+1 statt Anzahl: nach Löschungen wäre die Anzahl eine schon vergebene Position
       const position =
         taskData.status === 'active' && taskData.columnId
-          ? currentBoard.tasks.filter(
-              t => t.columnId === taskData.columnId && t.status === 'active'
-            ).length
+          ? nextPosition(
+              currentBoard.tasks.filter(
+                t => t.columnId === taskData.columnId && t.status === 'active'
+              )
+            )
           : 0;
       const newTask: Task = {
         ...taskData,

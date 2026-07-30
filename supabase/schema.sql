@@ -246,9 +246,12 @@ create policy profile_comments_admin on public.profile_comments for all to authe
 -- Realtime
 -- ---------------------------------------------------------------------------
 
+-- profile_comments bewusst NICHT in der Publication: Realtime-DELETE-Events
+-- lassen sich nicht per RLS filtern und gingen an alle Subscriber. Die
+-- Personen-Notizen werden ohnehin erst beim Aufklappen geladen.
 alter publication supabase_realtime add table
   public.boards, public.board_members, public.columns, public.tasks,
-  public.task_assignees, public.comments, public.profiles, public.profile_comments;
+  public.task_assignees, public.comments, public.profiles;
 
 -- ---------------------------------------------------------------------------
 -- Seed: zwei Boards

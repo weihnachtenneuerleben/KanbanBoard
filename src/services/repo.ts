@@ -135,8 +135,8 @@ export async function fetchBoards(): Promise<BoardSummary[]> {
 export async function fetchBoard(boardId: string): Promise<Board | null> {
   const [boardRes, columnsRes, tasksRes] = await Promise.all([
     supabase.from('boards').select('*').eq('id', boardId).maybeSingle(),
-    supabase.from('columns').select('*').eq('board_id', boardId),
-    supabase.from('tasks').select('*, task_assignees(user_id)').eq('board_id', boardId),
+    supabase.from('columns').select('*').eq('board_id', boardId).order('position'),
+    supabase.from('tasks').select('*, task_assignees(user_id)').eq('board_id', boardId).order('position'),
   ]);
   if (boardRes.error) fail('Board laden', boardRes.error);
   if (!boardRes.data) return null;
@@ -229,17 +229,23 @@ export async function updateTask(taskId: string, updates: Partial<Task>): Promis
     if (error) fail('Task speichern', error);
   }
   if (updates.assigneeIds) {
-    const { error: deleteError } = await supabase
-      .from('task_assignees')
-      .delete()
-      .eq('task_id', taskId);
-    if (deleteError) fail('Zuweisungen aktualisieren', deleteError);
-    if (updates.assigneeIds.length > 0) {
-      const { error: insertError } = await supabase
+    // Erst neue Zuweisungen einfügen, dann überzählige löschen — ein Teilfehler
+    // kann so keine bestehenden Zuweisungen vernichten (delete-all + insert
+    // wäre über zwei Requests nicht atomar).
+    const target = updates.assigneeIds;
+    if (target.length > 0) {
+      const { error: upsertError } = await supabase
         .from('task_assignees')
-        .insert(updates.assigneeIds.map(userId => ({ task_id: taskId, user_id: userId })));
-      if (insertError) fail('Zuweisungen aktualisieren', insertError);
+        .upsert(
+          target.map(userId => ({ task_id: taskId, user_id: userId })),
+          { onConflict: 'task_id,user_id', ignoreDuplicates: true }
+        );
+      if (upsertError) fail('Zuweisungen aktualisieren', upsertError);
     }
+    let removal = supabase.from('task_assignees').delete().eq('task_id', taskId);
+    if (target.length > 0) removal = removal.not('user_id', 'in', `(${target.join(',')})`);
+    const { error: deleteError } = await removal;
+    if (deleteError) fail('Zuweisungen aktualisieren', deleteError);
   }
 }
 
@@ -251,8 +257,10 @@ export async function deleteTask(taskId: string): Promise<void> {
 export async function updateTaskPositions(
   tasks: { id: string; columnId?: string; status?: Task['status']; position: number }[]
 ): Promise<void> {
-  // ponytail: einzelne Updates, nicht atomar — bei Team-Größe unkritisch,
-  // Realtime-Refetch heilt Inkonsistenzen; RPC nachrüsten falls nötig.
+  // ponytail: einzelne Updates, nicht atomar — draggen zwei Nutzer gleichzeitig
+  // in derselben Spalte, können Positions-Duplikate entstehen. Die Sortierung
+  // bleibt dank ID-Tiebreaker im Store stabil, der nächste Drag renummeriert
+  // die Spalte. Atomarer RPC nachrüsten, falls das in der Praxis stört.
   const results = await Promise.all(
     tasks.map(t => {
       const row: Record<string, unknown> = { position: t.position };

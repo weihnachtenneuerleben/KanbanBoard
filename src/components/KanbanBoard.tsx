@@ -14,10 +14,19 @@ import { Task } from '../types';
 import KanbanColumn from './KanbanColumn';
 import TaskCard from './TaskCard';
 import AddColumnButton from './AddColumnButton';
+import EditTaskModal from './EditTaskModal';
 
 export default function KanbanBoard() {
-  const { currentBoard, moveTask, reorderColumns, getTasksByColumn } = useBoardStore();
+  const { currentBoard, moveTask, reorderColumns } = useBoardStore();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+
+  // Positionen immer über ALLE aktiven Tasks der Spalte berechnen —
+  // getTasksByColumn ist gefiltert (Suche/Tags), moveTask erwartet ungefilterte Indizes.
+  const unfilteredActive = (columnId: string) =>
+    (currentBoard?.tasks ?? [])
+      .filter(t => t.columnId === columnId && t.status === 'active')
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -60,17 +69,20 @@ export default function KanbanBoard() {
     // Check if we're dropping over a column
     const targetColumn = currentBoard?.columns.find(col => col.id === overId);
     if (targetColumn) {
-      // status-gefiltert — Backlog-Tasks zählen nicht mit
-      moveTask(taskId, targetColumn.id, getTasksByColumn(targetColumn.id).length);
+      moveTask(taskId, targetColumn.id, unfilteredActive(targetColumn.id).length);
       return;
     }
 
     // Check if we're dropping over a task
     const targetTask = currentBoard?.tasks.find(t => t.id === overId);
     if (targetTask && targetTask.columnId) {
-      const tasksInColumn = getTasksByColumn(targetTask.columnId);
-      const targetIndex = tasksInColumn.findIndex(t => t.id === overId);
-      moveTask(taskId, targetTask.columnId, targetIndex);
+      // ohne den gezogenen Task: er landet unmittelbar VOR der Zielkarte,
+      // auch wenn dazwischen ausgeblendete Karten liegen
+      const tasksInColumn = unfilteredActive(targetTask.columnId).filter(t => t.id !== taskId);
+      const targetIndex = tasksInColumn.findIndex(t => t.id === targetTask.id);
+      if (targetIndex !== -1) {
+        moveTask(taskId, targetTask.columnId, targetIndex);
+      }
     }
   };
 
@@ -96,7 +108,7 @@ export default function KanbanBoard() {
           strategy={horizontalListSortingStrategy}
         >
           {sortedColumns.map(column => (
-            <KanbanColumn key={column.id} column={column} />
+            <KanbanColumn key={column.id} column={column} onEditTask={setEditingTask} />
           ))}
         </SortableContext>
         
@@ -110,6 +122,11 @@ export default function KanbanBoard() {
           </div>
         ) : null}
       </DragOverlay>
+
+      {/* Modal lebt hier statt in der TaskCard — überlebt so Realtime-Moves des Tasks */}
+      {editingTask && (
+        <EditTaskModal task={editingTask} onClose={() => setEditingTask(null)} />
+      )}
     </DndContext>
   );
 }

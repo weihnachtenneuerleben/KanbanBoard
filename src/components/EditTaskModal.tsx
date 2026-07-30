@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react';
-import { X, Trash2, ArrowLeft } from 'lucide-react';
+import { X, Trash2, ArrowLeft, Play } from 'lucide-react';
 import { format } from 'date-fns';
 import { Comment, Priority, Task, SocialPlatform } from '../types';
 import { useBoardStore } from '../store/useBoardStore';
 import * as repo from '../services/repo';
-import { driveDirectUrl, htmlToText, isAudioUrl } from '../utils';
+import {
+  driveDirectUrl,
+  htmlToText,
+  isAudioUrl,
+  isDriveUrl,
+  isSafeHttpUrl,
+  parseLocalDate,
+  PRESET_COLORS,
+} from '../utils';
 import SocialPlatformBadge from './SocialPlatformBadge';
 import RichTextEditor from './RichTextEditor';
-import { PRESET_COLORS } from '../utils';
 
 const ALL_PLATFORMS: SocialPlatform[] = [
   'instagram',
@@ -23,8 +30,16 @@ interface EditTaskModalProps {
   onClose: () => void;
 }
 
+const COMMENTS_LOAD_ERROR = 'Kommentare konnten nicht geladen werden';
+
+// Vergleichshelfer für den Update-Diff (nur geänderte Felder schicken)
+const sameDate = (a: Date | undefined, b: Date | undefined) =>
+  (a?.getTime() ?? null) === (b?.getTime() ?? null);
+const sameArray = (a: readonly string[], b: readonly string[]) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
 export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
-  const { updateTask, deleteTask, moveTaskToBacklog, users, currentUser, getUser } =
+  const { updateTask, deleteTask, moveTaskToBacklog, users, currentUser, getUser, realtimeTick } =
     useBoardStore();
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
@@ -41,18 +56,26 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
   const [color, setColor] = useState<string | undefined>(task.color);
   const [mediaUrls, setMediaUrls] = useState<string[]>(task.mediaUrls);
   const [mediaInput, setMediaInput] = useState('');
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  // Drive-Links, für die der Audio-Player eingeblendet ist
+  const [openAudioUrls, setOpenAudioUrls] = useState<Set<string>>(new Set());
 
   // Kommentare
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
 
+  // realtimeTick als Dependency: Kommentare anderer Nutzer erscheinen auch bei
+  // offenem Modal. Eingabetext bleibt unberührt; Sende-Fehler werden nicht überschrieben.
   useEffect(() => {
     repo
       .fetchComments(task.id)
-      .then(setComments)
-      .catch(() => setCommentError('Kommentare konnten nicht geladen werden'));
-  }, [task.id]);
+      .then(loaded => {
+        setComments(loaded);
+        setCommentError(prev => (prev === COMMENTS_LOAD_ERROR ? null : prev));
+      })
+      .catch(() => setCommentError(prev => prev ?? COMMENTS_LOAD_ERROR));
+  }, [task.id, realtimeTick]);
 
   const togglePlatform = (platform: SocialPlatform) => {
     setPlatforms(prev =>
@@ -69,8 +92,26 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
   const addMediaUrl = () => {
     const url = mediaInput.trim();
     if (!url) return;
+    // javascript:-URLs in href/src wären Stored XSS — nur http(s) zulassen
+    if (!isSafeHttpUrl(url)) {
+      setMediaError('Nur http(s)-Links sind erlaubt.');
+      return;
+    }
+    setMediaError(null);
     setMediaUrls(prev => [...prev, url]);
     setMediaInput('');
+  };
+
+  const toggleAudio = (url: string) => {
+    setOpenAudioUrls(prev => {
+      const next = new Set(prev);
+      if (next.has(url)) {
+        next.delete(url);
+      } else {
+        next.add(url);
+      }
+      return next;
+    });
   };
 
   const handleAddComment = async () => {
@@ -101,21 +142,37 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
 
     if (!title.trim()) return;
 
-    updateTask(task.id, {
-      title: title.trim(),
-      description,
-      postText: postText || undefined,
-      priority,
-      color,
-      publishDate: publishDate ? new Date(publishDate) : undefined,
-      dueDate: dueDate ? new Date(dueDate) : undefined,
-      tags: tags.split(',').map(tag => tag.trim()).filter(Boolean),
-      hashtags: hashtags.split(',').map(tag => tag.trim().replace('#', '')).filter(Boolean),
-      platforms,
-      mediaUrls,
-      assigneeIds,
-    });
+    // Nur geänderte Felder schicken — der komplette Snapshot würde parallele
+    // Änderungen anderer Nutzer überschreiben (Last-Write-Wins über alle Felder).
+    const updates: Partial<Task> = {};
+    const newTitle = title.trim();
+    if (newTitle !== task.title) updates.title = newTitle;
+    if (description !== task.description) updates.description = description;
+    const newPostText = postText || undefined;
+    if (newPostText !== (task.postText || undefined)) updates.postText = newPostText;
+    if (priority !== task.priority) updates.priority = priority;
+    if (color !== task.color) updates.color = color;
+    const newPublishDate = publishDate ? new Date(publishDate) : undefined;
+    if (!sameDate(newPublishDate, task.publishDate)) updates.publishDate = newPublishDate;
+    const newDueDate = dueDate ? parseLocalDate(dueDate) : undefined;
+    if (!sameDate(newDueDate, task.dueDate)) updates.dueDate = newDueDate;
+    const newTags = tags.split(',').map(tag => tag.trim()).filter(Boolean);
+    if (!sameArray(newTags, task.tags)) updates.tags = newTags;
+    const newHashtags = hashtags
+      .split(',')
+      .map(tag => tag.trim().replace('#', ''))
+      .filter(Boolean);
+    if (!sameArray(newHashtags, task.hashtags)) updates.hashtags = newHashtags;
+    if (!sameArray(platforms, task.platforms)) updates.platforms = platforms;
+    if (!sameArray(mediaUrls, task.mediaUrls)) updates.mediaUrls = mediaUrls;
+    // Reihenfolge egal — sortiert vergleichen, spart unnötiges delete/insert der Zuweisungen
+    if (!sameArray([...assigneeIds].sort(), [...task.assigneeIds].sort())) {
+      updates.assigneeIds = assigneeIds;
+    }
 
+    if (Object.keys(updates).length > 0) {
+      updateTask(task.id, updates);
+    }
     onClose();
   };
 
@@ -380,6 +437,7 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                       Hinzufügen
                     </button>
                   </div>
+                  {mediaError && <p className="text-xs text-red-600">{mediaError}</p>}
                 </div>
                 <p className="text-xs text-gray-500 mt-1">
                   Drive-Dateien müssen für das Team freigegeben sein.
@@ -388,7 +446,16 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                 {mediaUrls.length > 0 && (
                   <div className="space-y-2 mt-3">
                     {mediaUrls.map((url, index) =>
-                      isAudioUrl(url) ? (
+                      // Bestandsdaten können unsichere URLs enthalten — nie als href/src rendern
+                      !isSafeHttpUrl(url) ? (
+                        <p
+                          key={`${url}-${index}`}
+                          className="text-sm text-gray-500 truncate"
+                        >
+                          {url}{' '}
+                          <span className="text-gray-400">(unsicherer Link entfernt)</span>
+                        </p>
+                      ) : isAudioUrl(url) ? (
                         <audio
                           key={`${url}-${index}`}
                           controls
@@ -396,15 +463,30 @@ export default function EditTaskModal({ task, onClose }: EditTaskModalProps) {
                           className="w-full"
                         />
                       ) : (
-                        <a
-                          key={`${url}-${index}`}
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="block text-sm text-blue-600 hover:underline truncate"
-                        >
-                          {url}
-                        </a>
+                        <div key={`${url}-${index}`}>
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block text-sm text-blue-600 hover:underline truncate"
+                          >
+                            {url}
+                          </a>
+                          {/* Drive-Share-Links haben keine Dateiendung — Audio-Player auf Wunsch */}
+                          {isDriveUrl(url) && (
+                            <button
+                              type="button"
+                              onClick={() => toggleAudio(url)}
+                              className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 transition-colors mt-0.5"
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              Als Audio abspielen
+                            </button>
+                          )}
+                          {isDriveUrl(url) && openAudioUrls.has(url) && (
+                            <audio controls src={driveDirectUrl(url)} className="w-full mt-1" />
+                          )}
+                        </div>
                       )
                     )}
                   </div>

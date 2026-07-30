@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { driveDirectUrl, getInitials, htmlToText, isAudioUrl } from './utils';
+import {
+  driveDirectUrl,
+  getInitials,
+  htmlToText,
+  isAudioUrl,
+  isDriveUrl,
+  isSafeHttpUrl,
+  parseLocalDate,
+} from './utils';
 
 describe('htmlToText', () => {
   it('entfernt Tags und behält den Text', () => {
@@ -46,6 +54,40 @@ describe('isAudioUrl', () => {
   it('lehnt Nicht-Audio ab', () => {
     expect(isAudioUrl('https://x.de/doku.pdf')).toBe(false);
     expect(isAudioUrl('https://x.de/mp3-info.html')).toBe(false);
+  });
+});
+
+describe('isSafeHttpUrl', () => {
+  it('erlaubt http(s)-URLs', () => {
+    expect(isSafeHttpUrl('https://x.de')).toBe(true);
+    expect(isSafeHttpUrl('http://x.de')).toBe(true);
+  });
+
+  it('lehnt javascript:/data:-URLs ab, auch mit Whitespace und Großschreibung', () => {
+    expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeHttpUrl(' JAVASCRIPT:x')).toBe(false);
+    expect(isSafeHttpUrl('data:text/html')).toBe(false);
+  });
+});
+
+describe('isDriveUrl', () => {
+  it('erkennt Google-Drive-Share-Links', () => {
+    expect(isDriveUrl('https://drive.google.com/file/d/ABC-123_xyz/view?usp=sharing')).toBe(true);
+  });
+
+  it('lehnt andere URLs ab', () => {
+    expect(isDriveUrl('https://example.com/bild.png')).toBe(false);
+    expect(isDriveUrl('https://drive.google.com/drive/folders/xyz')).toBe(false);
+  });
+});
+
+describe('parseLocalDate', () => {
+  it("parst 'YYYY-MM-DD' als lokale Mitternacht, nicht UTC", () => {
+    const d = parseLocalDate('2026-07-30');
+    expect(d.getFullYear()).toBe(2026);
+    expect(d.getMonth()).toBe(6); // Juli, 0-basiert
+    expect(d.getDate()).toBe(30);
+    expect(d.getHours()).toBe(0);
   });
 });
 

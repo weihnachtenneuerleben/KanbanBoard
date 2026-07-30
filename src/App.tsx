@@ -50,7 +50,19 @@ function App() {
       <main className="flex-1 overflow-hidden">
         {!currentBoard ? (
           <div className="flex items-center justify-center h-full text-gray-500">
-            Kein Board freigegeben — bitte einen Admin um Zugriff bitten.
+            {error ? (
+              <div className="text-center">
+                <p className="mb-3">Daten konnten nicht geladen werden.</p>
+                <button
+                  onClick={() => window.location.reload()}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                >
+                  Neu laden
+                </button>
+              </div>
+            ) : (
+              'Kein Board freigegeben — bitte einen Admin um Zugriff bitten.'
+            )}
           </div>
         ) : (
           <>
